@@ -1,0 +1,360 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBootstrapAdminEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'samebrewing.coffehouse@gmail.com';
+    }
+
+    function userAccountExists(uid) {
+      return exists(/databases/$(database)/documents/user_accounts/$(uid));
+    }
+
+    function getUserAccount(uid) {
+      return get(/databases/$(database)/documents/user_accounts/$(uid)).data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrapAdminEmail() ||
+        (
+          userAccountExists(request.auth.uid) &&
+          getUserAccount(request.auth.uid).role == 'admin' &&
+          getUserAccount(request.auth.uid).status == 'active'
+        )
+      );
+    }
+
+    function isActiveMember() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        userAccountExists(request.auth.uid) &&
+        getUserAccount(request.auth.uid).status == 'active'
+      );
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
+        && data.role is string && (data.role == 'admin' || data.role == 'operator')
+        && data.status is string && (data.status == 'pending' || data.status == 'active' || data.status == 'disabled')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSchoolProfile(data) {
+      return data.keys().hasAll([
+          'schoolName', 'addressRegion', 'principalName', 'principalNip',
+          'treasurerName', 'treasurerNip', 'letterheadLine1', 'letterheadLine2',
+          'letterheadLine3', 'logoLeftDataUrl', 'logoRightDataUrl',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'schoolName', 'addressRegion', 'principalName', 'principalNip',
+          'treasurerName', 'treasurerNip', 'letterheadLine1', 'letterheadLine2',
+          'letterheadLine3', 'letterheadSize1', 'letterheadSize2', 'letterheadSize3',
+          'logoLeftDataUrl', 'logoRightDataUrl',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 200
+        && data.addressRegion is string && data.addressRegion.size() >= 1 && data.addressRegion.size() <= 300
+        && data.principalName is string && data.principalName.size() >= 1 && data.principalName.size() <= 200
+        && data.principalNip is string && data.principalNip.size() >= 1 && data.principalNip.size() <= 60
+        && data.treasurerName is string && data.treasurerName.size() >= 1 && data.treasurerName.size() <= 200
+        && data.treasurerNip is string && data.treasurerNip.size() >= 1 && data.treasurerNip.size() <= 60
+        && data.letterheadLine1 is string && data.letterheadLine1.size() >= 1 && data.letterheadLine1.size() <= 200
+        && data.letterheadLine2 is string && data.letterheadLine2.size() >= 1 && data.letterheadLine2.size() <= 200
+        && data.letterheadLine3 is string && data.letterheadLine3.size() >= 1 && data.letterheadLine3.size() <= 200
+        && (!('letterheadSize1' in data) || (data.letterheadSize1 is number && data.letterheadSize1 >= 8 && data.letterheadSize1 <= 24))
+        && (!('letterheadSize2' in data) || (data.letterheadSize2 is number && data.letterheadSize2 >= 8 && data.letterheadSize2 <= 24))
+        && (!('letterheadSize3' in data) || (data.letterheadSize3 is number && data.letterheadSize3 >= 8 && data.letterheadSize3 <= 24))
+        && data.logoLeftDataUrl is string && data.logoLeftDataUrl.size() <= 300000
+        && data.logoRightDataUrl is string && data.logoRightDataUrl.size() <= 300000
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data, activityId) {
+      return data.keys().hasAll([
+          'id', 'arkasCode', 'accountCode', 'paymentDescription',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'arkasCode', 'activityCode', 'activityName',
+          'accountCode', 'accountNumber', 'accountName',
+          'paymentDescription', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == activityId && isValidId(data.id)
+        && data.arkasCode is string && data.arkasCode.size() >= 1 && data.arkasCode.size() <= 300
+        && (!('activityCode' in data) || (data.activityCode is string && data.activityCode.size() <= 100))
+        && (!('activityName' in data) || (data.activityName is string && data.activityName.size() <= 250))
+        && data.accountCode is string && data.accountCode.size() >= 1 && data.accountCode.size() <= 300
+        && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 100))
+        && (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 250))
+        && data.paymentDescription is string && data.paymentDescription.size() >= 1 && data.paymentDescription.size() <= 500
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecipient(data, recipientId) {
+      return data.keys().hasAll([
+          'id', 'fullName', 'roleStatus', 'nipOrNuptk', 'bankAccount',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'fullName', 'roleStatus', 'nipOrNuptk', 'bankAccount',
+          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == recipientId && isValidId(data.id)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200
+        && data.roleStatus is string && data.roleStatus.size() >= 1 && data.roleStatus.size() <= 100
+        && data.nipOrNuptk is string && data.nipOrNuptk.size() >= 1 && data.nipOrNuptk.size() <= 100
+        && data.bankAccount is string && data.bankAccount.size() >= 1 && data.bankAccount.size() <= 100
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidArchiveReport(data, reportId) {
+      return data.keys().hasAll([
+          'id', 'activityId', 'arkasCode', 'accountCode', 'paymentDescription',
+          'fiscalYear', 'fundingSource', 'periodStage', 'placeAndDate', 'attachmentTitle',
+          'printFont', 'items', 'totalGross', 'totalPph21', 'totalNet', 'terbilangText',
+          'savedAt', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'activityId', 'arkasCode', 'activityCode', 'activityName',
+          'accountCode', 'accountNumber', 'accountName', 'paymentDescription',
+          'fiscalYear', 'fundingSource', 'periodStage', 'placeAndDate', 'attachmentTitle',
+          'printFont', 'items', 'totalGross', 'totalPph21', 'totalNet', 'terbilangText',
+          'savedAt', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == reportId && isValidId(data.id)
+        && data.activityId is string && data.activityId.size() <= 128
+        && data.arkasCode is string && data.arkasCode.size() >= 1 && data.arkasCode.size() <= 300
+        && (!('activityCode' in data) || (data.activityCode is string && data.activityCode.size() <= 100))
+        && (!('activityName' in data) || (data.activityName is string && data.activityName.size() <= 250))
+        && data.accountCode is string && data.accountCode.size() >= 1 && data.accountCode.size() <= 300
+        && (!('accountNumber' in data) || (data.accountNumber is string && data.accountNumber.size() <= 100))
+        && (!('accountName' in data) || (data.accountName is string && data.accountName.size() <= 250))
+        && data.paymentDescription is string && data.paymentDescription.size() >= 1 && data.paymentDescription.size() <= 500
+        && data.fiscalYear is string && data.fiscalYear.size() >= 1 && data.fiscalYear.size() <= 20
+        && data.fundingSource is string && data.fundingSource.size() >= 1 && data.fundingSource.size() <= 100
+        && data.periodStage is string && data.periodStage.size() >= 1 && data.periodStage.size() <= 150
+        && data.placeAndDate is string && data.placeAndDate.size() >= 1 && data.placeAndDate.size() <= 150
+        && data.attachmentTitle is string && data.attachmentTitle.size() >= 1 && data.attachmentTitle.size() <= 300
+        && data.printFont is string && (data.printFont == 'times' || data.printFont == 'arial')
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 100 && data.items[0] is map
+        && data.totalGross is number && data.totalGross >= 0
+        && data.totalPph21 is number && data.totalPph21 >= 0
+        && data.totalNet is number && data.totalNet >= 0
+        && data.terbilangText is string && data.terbilangText.size() >= 1 && data.terbilangText.size() <= 500
+        && data.savedAt is string && data.savedAt.size() >= 1 && data.savedAt.size() <= 60
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Atomic First-Run Admin Bootstrap Lock
+    match /system/{docId} {
+      allow get: if isVerifiedUser() && docId == 'bootstrap';
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && docId == 'bootstrap'
+        && !exists(/databases/$(database)/documents/system/bootstrap)
+        && incoming().keys().hasAll(['adminUid', 'createdAt'])
+        && incoming().keys().hasOnly(['adminUid', 'createdAt'])
+        && incoming().adminUid is string && incoming().adminUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/user_accounts/$(request.auth.uid));
+      allow update, delete: if false;
+    }
+
+    // RBAC User Accounts & Approval Queue
+    match /user_accounts/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            request.auth.uid == userId && (
+              (
+                (
+                  isBootstrapAdminEmail() ||
+                  (
+                    !exists(/databases/$(database)/documents/system/bootstrap) &&
+                    existsAfter(/databases/$(database)/documents/system/bootstrap)
+                  )
+                ) &&
+                incoming().role == 'admin' &&
+                incoming().status == 'active'
+              ) ||
+              (
+                incoming().role == 'operator' &&
+                incoming().status == 'pending'
+              )
+            )
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // Shared School Profile (Single Document: main)
+    match /school_profile/{docId} {
+      allow get: if docId == 'main' && isActiveMember();
+      allow list: if false;
+      allow create: if docId == 'main'
+        && isActiveMember()
+        && isValidSchoolProfile(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if docId == 'main'
+        && isActiveMember()
+        && isValidSchoolProfile(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'schoolName', 'addressRegion', 'principalName', 'principalNip',
+          'treasurerName', 'treasurerNip', 'letterheadLine1', 'letterheadLine2',
+          'letterheadLine3', 'letterheadSize1', 'letterheadSize2', 'letterheadSize3',
+          'logoLeftDataUrl', 'logoRightDataUrl', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Shared Master Activities
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && isActiveMember();
+      allow list: if isActiveMember();
+      allow create: if isValidId(activityId)
+        && isActiveMember()
+        && isValidActivity(incoming(), activityId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(activityId)
+        && isActiveMember()
+        && isValidActivity(incoming(), activityId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'arkasCode', 'activityCode', 'activityName',
+          'accountCode', 'accountNumber', 'accountName',
+          'paymentDescription', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(activityId) && isActiveMember();
+    }
+
+    // Shared Master Recipients
+    match /recipients/{recipientId} {
+      allow get: if isValidId(recipientId) && isActiveMember();
+      allow list: if isActiveMember();
+      allow create: if isValidId(recipientId)
+        && isActiveMember()
+        && isValidRecipient(incoming(), recipientId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recipientId)
+        && isActiveMember()
+        && isValidRecipient(incoming(), recipientId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'roleStatus', 'nipOrNuptk', 'bankAccount', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(recipientId) && isActiveMember();
+    }
+
+    // Shared Report Archives
+    match /archives/{reportId} {
+      allow get: if isValidId(reportId) && isActiveMember();
+      allow list: if isActiveMember();
+      allow create: if isValidId(reportId)
+        && isActiveMember()
+        && isValidArchiveReport(incoming(), reportId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId)
+        && isActiveMember()
+        && isValidArchiveReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'activityId', 'arkasCode', 'activityCode', 'activityName',
+          'accountCode', 'accountNumber', 'accountName', 'paymentDescription',
+          'fiscalYear', 'fundingSource', 'periodStage', 'placeAndDate',
+          'attachmentTitle', 'printFont', 'items', 'totalGross', 'totalPph21',
+          'totalNet', 'terbilangText', 'savedAt', 'updatedBy', 'updatedAt'
+        ]);
+      allow delete: if isValidId(reportId) && isActiveMember();
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Sistem Laporan SPJ & Kwitansi BOSP",
+  "description": "Aplikasi pelaporan SPJ dan Kwitansi Pengeluaran BOSP berbasis Master Data dengan cetak PDF A4 presisi dan sinkronisasi Firebase Firestore.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

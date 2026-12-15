@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: var(--font-display), "Plus Jakarta Sans", sans-serif;
+  --font-sans: var(--font-sans), "Public Sans", sans-serif;
+  --font-mono: var(--font-mono), "JetBrains Mono", monospace;
+}
+
+/* Formal Print Typography Helpers */
+.doc-font-times {
+  font-family: "Times New Roman", Times, Georgia, serif;
+}
+
+.doc-font-arial {
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* A4 & F4 Paper Sheet Preview on Screen */
+.a4-sheet {
+  width: 210mm;
+  min-height: 297mm;
+  background-color: #ffffff;
+  color: #000000;
+  padding: 16mm 18mm;
+  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
+  border: 1px solid #cbd5e1;
+  box-sizing: border-box;
+}
+
+.a4-sheet.paper-f4 {
+  width: 215mm;
+  min-height: 330mm;
+  padding: 17mm 19mm;
+}
+
+@media print {
+  @page {
+    size: 210mm 297mm;
+    margin: 0;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-container {
+    display: block !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+    overflow: visible !important;
+    zoom: 1 !important;
+  }
+
+  .a4-sheet {
+    width: 100% !important;
+    min-height: auto !important;
+    padding: 14mm 16mm !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    box-sizing: border-box !important;
+  }
+
+  .a4-sheet.paper-f4 {
+    padding: 15mm 18mm !important;
+  }
+
+  .print-page-break {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+
+  table {
+    page-break-inside: auto;
+  }
+
+  tr {
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+}

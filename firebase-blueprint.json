@@ -1,0 +1,237 @@
+{
+  "entities": {
+    "SystemBootstrap": {
+      "title": "SystemBootstrap",
+      "description": "Dokumen kunci atomik untuk menetapkan Admin pertama sistem.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["adminUid", "createdAt"]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Akun pengguna terdaftar beserta peran (admin/operator) dan status persetujuan (pending/active/disabled).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "operator"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active", "disabled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "SchoolProfile": {
+      "title": "SchoolProfile",
+      "description": "Identitas sekolah bersama, pejabat penandatangan, kop surat 3 baris, alamat, dan dua logo kop surat.",
+      "type": "object",
+      "properties": {
+        "schoolName": { "type": "string", "maxLength": 200 },
+        "addressRegion": { "type": "string", "maxLength": 300 },
+        "principalName": { "type": "string", "maxLength": 200 },
+        "principalNip": { "type": "string", "maxLength": 60 },
+        "treasurerName": { "type": "string", "maxLength": 200 },
+        "treasurerNip": { "type": "string", "maxLength": 60 },
+        "letterheadLine1": { "type": "string", "maxLength": 200 },
+        "letterheadLine2": { "type": "string", "maxLength": 200 },
+        "letterheadLine3": { "type": "string", "maxLength": 200 },
+        "letterheadSize1": { "type": "number" },
+        "letterheadSize2": { "type": "number" },
+        "letterheadSize3": { "type": "number" },
+        "logoLeftDataUrl": { "type": "string", "maxLength": 300000 },
+        "logoRightDataUrl": { "type": "string", "maxLength": 300000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "schoolName",
+        "addressRegion",
+        "principalName",
+        "principalNip",
+        "treasurerName",
+        "treasurerNip",
+        "letterheadLine1",
+        "letterheadLine2",
+        "letterheadLine3",
+        "logoLeftDataUrl",
+        "logoRightDataUrl",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MasterActivity": {
+      "title": "MasterActivity",
+      "description": "Data master kegiatan ARKAS bersama beserta kode rekening dan uraian pembayaran default.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "arkasCode": { "type": "string", "maxLength": 300 },
+        "activityCode": { "type": "string", "maxLength": 100 },
+        "activityName": { "type": "string", "maxLength": 250 },
+        "accountCode": { "type": "string", "maxLength": 300 },
+        "accountNumber": { "type": "string", "maxLength": 100 },
+        "accountName": { "type": "string", "maxLength": 250 },
+        "paymentDescription": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "arkasCode",
+        "accountCode",
+        "paymentDescription",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MasterRecipient": {
+      "title": "MasterRecipient",
+      "description": "Data master penerima honorarium bersama (guru, tenaga kependidikan, atau instruktur eksternal).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 200 },
+        "roleStatus": { "type": "string", "maxLength": 100 },
+        "nipOrNuptk": { "type": "string", "maxLength": 100 },
+        "bankAccount": { "type": "string", "maxLength": 100 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "fullName",
+        "roleStatus",
+        "nipOrNuptk",
+        "bankAccount",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ArchivedSpjReport": {
+      "title": "ArchivedSpjReport",
+      "description": "Laporan SPJ BOSP bersama yang tersimpan beserta daftar baris penerima transaksi.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "arkasCode": { "type": "string", "maxLength": 300 },
+        "activityCode": { "type": "string", "maxLength": 100 },
+        "activityName": { "type": "string", "maxLength": 250 },
+        "accountCode": { "type": "string", "maxLength": 300 },
+        "accountNumber": { "type": "string", "maxLength": 100 },
+        "accountName": { "type": "string", "maxLength": 250 },
+        "paymentDescription": { "type": "string", "maxLength": 500 },
+        "fiscalYear": { "type": "string", "maxLength": 20 },
+        "fundingSource": { "type": "string", "maxLength": 100 },
+        "periodStage": { "type": "string", "maxLength": 150 },
+        "placeAndDate": { "type": "string", "maxLength": 150 },
+        "attachmentTitle": { "type": "string", "maxLength": 300 },
+        "printFont": { "type": "string", "enum": ["times", "arial"] },
+        "items": { "type": "array" },
+        "totalGross": { "type": "number" },
+        "totalPph21": { "type": "number" },
+        "totalNet": { "type": "number" },
+        "terbilangText": { "type": "string", "maxLength": 500 },
+        "savedAt": { "type": "string", "maxLength": 60 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "activityId",
+        "arkasCode",
+        "accountCode",
+        "paymentDescription",
+        "fiscalYear",
+        "fundingSource",
+        "periodStage",
+        "placeAndDate",
+        "attachmentTitle",
+        "printFont",
+        "items",
+        "totalGross",
+        "totalPph21",
+        "totalNet",
+        "terbilangText",
+        "savedAt",
+        "createdBy",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/system/{docId}": {
+      "schema": { "$ref": "#/entities/SystemBootstrap" },
+      "description": "Klaim atomik admin pertama pada dokumen bootstrap."
+    },
+    "/user_accounts/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Daftar akun pengguna, peran (admin/operator), dan status persetujuan (pending/active/disabled)."
+    },
+    "/school_profile/{docId}": {
+      "schema": { "$ref": "#/entities/SchoolProfile" },
+      "description": "Profil sekolah bersama dan dua logo kop surat (docId: main)."
+    },
+    "/activities/{activityId}": {
+      "schema": { "$ref": "#/entities/MasterActivity" },
+      "description": "Koleksi bersama Master Kegiatan ARKAS sekolah."
+    },
+    "/recipients/{recipientId}": {
+      "schema": { "$ref": "#/entities/MasterRecipient" },
+      "description": "Koleksi bersama Master Penerima honorarium sekolah."
+    },
+    "/archives/{reportId}": {
+      "schema": { "$ref": "#/entities/ArchivedSpjReport" },
+      "description": "Koleksi bersama laporan SPJ & Kwitansi BOSP yang tersimpan."
+    }
+  }
+}
