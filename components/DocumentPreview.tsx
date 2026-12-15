@@ -8,6 +8,7 @@ import {
   computeLineItem,
   formatRupiah,
   getLetterheadPrintClass,
+  isUtilityAdminFeeActivity,
   terbilangIndonesia,
 } from '@/lib/formatters';
 import {
@@ -32,8 +33,14 @@ export default function DocumentPreview({
   printScope = 'both',
   paperSize = 'a4',
 }: DocumentPreviewProps) {
-  const computedItems = draft.items.map(computeLineItem);
+  const hasAdminFee =
+    isUtilityAdminFeeActivity(draft) ||
+    draft.items.some((item) => (Number(item.adminFee) || 0) > 0);
+  const computedItems = draft.items.map((item) =>
+    computeLineItem(item, hasAdminFee)
+  );
   const totalGross = computedItems.reduce((sum, item) => sum + item.grossAmount, 0);
+  const totalAdminFee = computedItems.reduce((sum, item) => sum + item.adminFee, 0);
   const totalNet = computedItems.reduce((sum, item) => sum + item.netAmount, 0);
   const terbilangText = terbilangIndonesia(totalNet);
   const fontClass = draft.printFont === 'arial' ? 'doc-font-arial' : 'doc-font-times';
@@ -234,6 +241,7 @@ export default function DocumentPreview({
           {/* Judul Lampiran */}
           <h2 className="text-center text-[11pt] font-bold uppercase leading-snug mt-4 mb-4">
             {draft.attachmentTitle ||
+              draft.paymentDescription ||
               'DAFTAR PENERIMAAN HONORARIUM KEGIATAN'}
           </h2>
 
@@ -288,6 +296,11 @@ export default function DocumentPreview({
                 <th className="border border-black px-1.5 py-1.5 text-center font-bold w-[68px]">
                   Jumlah Bruto (Rp)
                 </th>
+                {hasAdminFee && (
+                  <th className="border border-black px-1.5 py-1.5 text-center font-bold w-[60px]">
+                    Biaya Admin (Rp)
+                  </th>
+                )}
                 <th className="border border-black px-1.5 py-1.5 text-center font-bold w-[68px]">
                   Jumlah Diterima (Rp)
                 </th>
@@ -300,7 +313,7 @@ export default function DocumentPreview({
               {computedItems.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={9}
+                    colSpan={hasAdminFee ? 10 : 9}
                     className="border border-black px-3 py-6 text-center italic"
                   >
                     Belum ada baris penerima transaksi yang ditambahkan.
@@ -338,6 +351,11 @@ export default function DocumentPreview({
                       <td className="border border-black px-1.5 py-2 text-right align-top tabular-nums">
                         {formatRupiah(item.grossAmount, false)}
                       </td>
+                      {hasAdminFee && (
+                        <td className="border border-black px-1.5 py-2 text-right align-top tabular-nums">
+                          {formatRupiah(item.adminFee, false)}
+                        </td>
+                      )}
                       <td className="border border-black px-1.5 py-2 text-right align-top font-semibold tabular-nums">
                         {formatRupiah(item.netAmount, false)}
                       </td>
@@ -369,6 +387,11 @@ export default function DocumentPreview({
                 <td className="border border-black px-1.5 py-1.5 text-right font-bold tabular-nums">
                   {formatRupiah(totalGross, false)}
                 </td>
+                {hasAdminFee && (
+                  <td className="border border-black px-1.5 py-1.5 text-right font-bold tabular-nums">
+                    {formatRupiah(totalAdminFee, false)}
+                  </td>
+                )}
                 <td className="border border-black px-1.5 py-1.5 text-right font-bold tabular-nums">
                   {formatRupiah(totalNet, false)}
                 </td>

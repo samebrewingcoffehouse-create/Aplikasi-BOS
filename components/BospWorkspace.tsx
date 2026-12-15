@@ -36,6 +36,7 @@ import {
 } from '@/lib/firestore-service';
 import {
   computeLineItem,
+  isUtilityAdminFeeActivity,
   splitAccountCode,
   terbilangIndonesia,
 } from '@/lib/formatters';
@@ -219,11 +220,18 @@ function WorkspaceInner() {
   };
 
   const handleSignOut = async () => {
-    await signOut(auth);
-    setActiveTab('report');
-    setUserAccount(null);
-    setManagedUsers([]);
-    showToast('success', 'Anda telah keluar dari portal.');
+    try {
+      await signOut(auth);
+      setActiveTab('report');
+      setUserAccount(null);
+      setManagedUsers([]);
+      showToast('success', 'Anda telah logout dari portal.');
+    } catch (err) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'Gagal melakukan logout.'
+      );
+    }
   };
 
   const syncDraftWithActivities = (
@@ -274,6 +282,14 @@ function WorkspaceInner() {
     const newAccountName =
       targetAct.accountName || splitAccountCode(targetAct.accountCode).accountName;
 
+    const nextIsUtility = isUtilityAdminFeeActivity(targetAct);
+    const oldPaymentDescription =
+      prevAct?.paymentDescription ?? currentDraft.paymentDescription;
+    const shouldSyncTitle =
+      !currentDraft.attachmentTitle.trim() ||
+      currentDraft.attachmentTitle === oldPaymentDescription ||
+      currentDraft.attachmentTitle === currentDraft.paymentDescription;
+
     return {
       ...currentDraft,
       activityId: targetAct.id,
@@ -284,12 +300,16 @@ function WorkspaceInner() {
       accountName: targetAct.accountName,
       accountCode: targetAct.accountCode,
       paymentDescription: targetAct.paymentDescription,
+      attachmentTitle: shouldSyncTitle
+        ? targetAct.paymentDescription
+        : currentDraft.attachmentTitle,
       items: currentDraft.items.map((item) => ({
         ...item,
         activityType:
           !item.activityType || item.activityType === oldAccountName
             ? newAccountName
             : item.activityType,
+        adminFee: nextIsUtility ? Math.max(0, Number(item.adminFee) || 0) : 0,
       })),
     };
   };
@@ -499,7 +519,12 @@ function WorkspaceInner() {
     if (!uid) return;
     setIsSavingArchive(true);
     try {
-      const computed = draft.items.map(computeLineItem);
+      const hasAdminFee =
+        isUtilityAdminFeeActivity(draft) ||
+        draft.items.some((item) => (Number(item.adminFee) || 0) > 0);
+      const computed = draft.items.map((item) =>
+        computeLineItem(item, hasAdminFee)
+      );
       const totalGross = computed.reduce((sum, i) => sum + i.grossAmount, 0);
       const totalPph21 = computed.reduce((sum, i) => sum + i.pph21, 0);
       const totalNet = computed.reduce((sum, i) => sum + i.netAmount, 0);
@@ -558,7 +583,10 @@ function WorkspaceInner() {
       placeAndDate: report.placeAndDate,
       attachmentTitle: report.attachmentTitle,
       printFont: report.printFont || 'times',
-      items: report.items,
+      items: report.items.map((item) => ({
+        ...item,
+        adminFee: Math.max(0, Number(item.adminFee) || 0),
+      })),
     });
     showToast('success', 'Laporan dimuat ke Pratinjau. Siap dicetak atau diedit.');
   };
@@ -663,9 +691,9 @@ function WorkspaceInner() {
       <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col print:bg-white print:block">
         {/* Top Bar Contract (3 Zona Satu Baris) - Disembunyikan saat Cetak */}
         <header className="no-print sticky top-0 z-30 bg-white border-b border-slate-200">
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6">
             {/* Zona 1: Judul Aplikasi Satu Baris */}
-            <div className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0">
+            <div className="font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 truncate min-w-0 xl:whitespace-nowrap xl:shrink-0">
               Sistem Laporan SPJ &amp; Kwitansi BOSP
             </div>
 
@@ -697,25 +725,26 @@ function WorkspaceInner() {
               })}
             </nav>
 
-            {/* Zona 3: Status Cloud Firebase Aktif & Keluar */}
-            <div className="flex items-center gap-2.5 shrink-0">
+            {/* Zona 3: Status Cloud Firebase Aktif & Logout */}
+            <div className="flex items-center gap-2 shrink-0">
               <span
                 title={`${userAccount.displayName} (${
                   isAdmin ? 'Admin' : 'Operator'
                 }) · ${userAccount.email}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md whitespace-nowrap shrink-0"
               >
                 <Cloud className="w-3.5 h-3.5 text-emerald-600" />
-                Cloud Firebase Aktif
+                <span className="hidden sm:inline">Cloud Firebase Aktif</span>
+                <span className="sm:hidden">Cloud</span>
               </span>
               <button
                 type="button"
                 onClick={handleSignOut}
-                title={`Keluar (${userAccount.displayName})`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap shrink-0"
+                title={`Logout (${userAccount.displayName})`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 transition-colors whitespace-nowrap shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Keluar
+                Logout
               </button>
             </div>
           </div>

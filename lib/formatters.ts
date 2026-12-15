@@ -84,14 +84,45 @@ export function extractVolumeQuantity(volumeUnit: string): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : 1;
 }
 
-export function computeLineItem(item: ReportLineItem): ComputedLineItem {
+export function isUtilityAdminFeeActivity(fields: {
+  activityName?: string;
+  accountName?: string;
+  arkasCode?: string;
+  accountCode?: string;
+  paymentDescription?: string;
+}): boolean {
+  const combined = [
+    fields.activityName,
+    fields.accountName,
+    fields.arkasCode,
+    fields.accountCode,
+    fields.paymentDescription,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  if (!combined) return false;
+  return /\binternet\b|\bwifi\b|\bindihome\b|\b(?:langganan|rekening|pembayaran|tagihan|pemakaian|iuran|jasa)\s+air\b|\bair\s+(?:bersih|minum|pdam|pam)\b|\bpdam\b|\blistrik\b|\bpln\b|\bdaya\s*(?:dan\s*)?jasa\b/i.test(
+    combined
+  );
+}
+
+export function computeLineItem(
+  item: ReportLineItem,
+  includeAdminFee = true
+): ComputedLineItem {
   const quantity = extractVolumeQuantity(item.volumeUnit);
   const unitHonor = Number.isFinite(item.unitHonor) ? Math.max(0, item.unitHonor) : 0;
+  const rawAdminFee = Number(item.adminFee);
+  const adminFee =
+    includeAdminFee && Number.isFinite(rawAdminFee) ? Math.max(0, rawAdminFee) : 0;
   const pph21 = Number.isFinite(item.pph21) ? Math.max(0, item.pph21) : 0;
   const grossAmount = Math.round(quantity * unitHonor);
-  const netAmount = Math.max(0, grossAmount - pph21);
+  const netAmount = Math.max(0, grossAmount + adminFee - pph21);
   return {
     ...item,
+    adminFee,
     quantity,
     grossAmount,
     netAmount,

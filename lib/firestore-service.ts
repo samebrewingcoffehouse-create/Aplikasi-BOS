@@ -474,7 +474,14 @@ export async function loadSharedSchoolData(uid: string): Promise<{
           placeAndDate: data.placeAndDate || '',
           attachmentTitle: data.attachmentTitle || '',
           printFont: data.printFont === 'arial' ? 'arial' : 'times',
-          items: Array.isArray(data.items) ? data.items : [],
+          items: Array.isArray(data.items)
+            ? data.items.map((item) => ({
+                ...item,
+                unitHonor: Math.max(0, Number(item?.unitHonor) || 0),
+                adminFee: Math.max(0, Number(item?.adminFee) || 0),
+                pph21: Math.max(0, Number(item?.pph21) || 0),
+              }))
+            : [],
           totalGross: Number(data.totalGross) || 0,
           totalPph21: Number(data.totalPph21) || 0,
           totalNet: Number(data.totalNet) || 0,
@@ -736,7 +743,12 @@ export async function saveArchiveCloud(
       300
     ),
     printFont: report.printFont === 'arial' ? 'arial' : 'times',
-    items: report.items.slice(0, 100),
+    items: report.items.slice(0, 100).map((item) => ({
+      ...item,
+      unitHonor: Math.max(0, Number(item.unitHonor) || 0),
+      adminFee: Math.max(0, Number(item.adminFee) || 0),
+      pph21: Math.max(0, Number(item.pph21) || 0),
+    })),
     totalGross: Math.max(0, Number(report.totalGross) || 0),
     totalPph21: Math.max(0, Number(report.totalPph21) || 0),
     totalNet: Math.max(0, Number(report.totalNet) || 0),

@@ -70,8 +70,7 @@ export function createInitialReportDraft(
     fundingSource: 'BOSP Reguler',
     periodStage: 'Desember / Tahap II Tahun 2026',
     placeAndDate: 'Subang, 08 Desember 2026',
-    attachmentTitle:
-      'DAFTAR PENERIMAAN HONORARIUM KEGIATAN EKSTRAKURIKULER KEPRAMUKAAN',
+    attachmentTitle: firstAct.paymentDescription || '',
     printFont: 'times',
     items: [
       {
@@ -85,6 +84,7 @@ export function createInitialReportDraft(
         activityType: initialActivityType,
         volumeUnit: '4 Orang/hari',
         unitHonor: 70000,
+        adminFee: 0,
         pph21: 0,
       },
     ],

@@ -19,6 +19,7 @@ import {
   combineArkasCode,
   computeLineItem,
   formatRupiah,
+  isUtilityAdminFeeActivity,
   splitAccountCode,
   terbilangIndonesia,
 } from '@/lib/formatters';
@@ -73,8 +74,17 @@ export default function Tab1ReportBuilder({
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [printScope, setPrintScope] = useState<PrintScope>('both');
 
-  const computedItems = draft.items.map(computeLineItem);
+  const isUtilityActivity = isUtilityAdminFeeActivity(draft);
+  const hasExistingAdminFee = draft.items.some(
+    (item) => (Number(item.adminFee) || 0) > 0
+  );
+  const showAdminFee = isUtilityActivity || hasExistingAdminFee;
+
+  const computedItems = draft.items.map((item) =>
+    computeLineItem(item, showAdminFee)
+  );
   const totalGross = computedItems.reduce((sum, item) => sum + item.grossAmount, 0);
+  const totalAdminFee = computedItems.reduce((sum, item) => sum + item.adminFee, 0);
   const totalPph21 = computedItems.reduce((sum, item) => sum + item.pph21, 0);
   const totalNet = computedItems.reduce((sum, item) => sum + item.netAmount, 0);
   const terbilangText = terbilangIndonesia(totalNet);
@@ -84,6 +94,7 @@ export default function Tab1ReportBuilder({
     if (!found) return;
     const autoActivityType =
       found.accountName || splitAccountCode(found.accountCode).accountName;
+    const nextIsUtility = isUtilityAdminFeeActivity(found);
     onChangeDraft({
       ...draft,
       activityId: found.id,
@@ -94,9 +105,11 @@ export default function Tab1ReportBuilder({
       accountName: found.accountName,
       accountCode: found.accountCode,
       paymentDescription: found.paymentDescription,
+      attachmentTitle: found.paymentDescription,
       items: draft.items.map((item) => ({
         ...item,
         activityType: autoActivityType,
+        adminFee: nextIsUtility ? Math.max(0, Number(item.adminFee) || 0) : 0,
       })),
     });
   };
@@ -116,6 +129,7 @@ export default function Tab1ReportBuilder({
       activityType: defaultActivityLabel,
       volumeUnit: '1 Orang/hari',
       unitHonor: 70000,
+      adminFee: 0,
       pph21: 0,
     };
     onChangeDraft({
@@ -361,9 +375,19 @@ export default function Tab1ReportBuilder({
               <textarea
                 rows={2}
                 value={draft.paymentDescription}
-                onChange={(e) =>
-                  onChangeDraft({ ...draft, paymentDescription: e.target.value })
-                }
+                onChange={(e) => {
+                  const nextDescription = e.target.value;
+                  const shouldSyncAttachmentTitle =
+                    !draft.attachmentTitle.trim() ||
+                    draft.attachmentTitle === draft.paymentDescription;
+                  onChangeDraft({
+                    ...draft,
+                    paymentDescription: nextDescription,
+                    attachmentTitle: shouldSyncAttachmentTitle
+                      ? nextDescription
+                      : draft.attachmentTitle,
+                  });
+                }}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
@@ -439,6 +463,10 @@ export default function Tab1ReportBuilder({
                 value={draft.attachmentTitle}
                 onChange={(e) =>
                   onChangeDraft({ ...draft, attachmentTitle: e.target.value })
+                }
+                placeholder={
+                  draft.paymentDescription ||
+                  'Otomatis terisi dari Uraian Pembayaran'
                 }
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
@@ -603,7 +631,11 @@ export default function Tab1ReportBuilder({
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2.5">
+                    <div
+                      className={`grid gap-2.5 ${
+                        showAdminFee ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-3'
+                      }`}
+                    >
                       <div>
                         <label className="block text-[11px] font-medium text-slate-600 mb-1">
                           Volume &amp; Satuan
@@ -624,7 +656,9 @@ export default function Tab1ReportBuilder({
                       </div>
                       <div>
                         <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                          Honor Satuan (Rp)
+                          {showAdminFee
+                            ? 'Nominal / Honor Satuan (Rp)'
+                            : 'Honor Satuan (Rp)'}
                         </label>
                         <input
                           type="number"
@@ -641,6 +675,28 @@ export default function Tab1ReportBuilder({
                           className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                         />
                       </div>
+                      {showAdminFee && (
+                        <div>
+                          <label className="block text-[11px] font-medium text-blue-700 mb-1">
+                            Biaya Admin (Rp)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step={500}
+                            value={item.adminFee ?? 0}
+                            onChange={(e) =>
+                              handleUpdateLineItem(
+                                item.id,
+                                'adminFee',
+                                Math.max(0, Number(e.target.value) || 0)
+                              )
+                            }
+                            placeholder="0"
+                            className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white border border-blue-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                          />
+                        </div>
+                      )}
                       <div>
                         <label className="block text-[11px] font-medium text-slate-600 mb-1">
                           Potongan PPh 21
@@ -675,6 +731,14 @@ export default function Tab1ReportBuilder({
                 {formatRupiah(totalGross)}
               </span>
             </div>
+            {showAdminFee && (
+              <div className="flex items-center justify-between text-slate-600">
+                <span>Total Biaya Admin</span>
+                <span className="font-mono tabular-nums font-medium text-slate-900">
+                  +{formatRupiah(totalAdminFee)}
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-slate-600">
               <span>Total Potongan PPh 21</span>
               <span className="font-mono tabular-nums font-medium text-slate-900">

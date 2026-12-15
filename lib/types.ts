@@ -63,10 +63,12 @@ export interface ReportLineItem {
   activityType: string;
   volumeUnit: string;
   unitHonor: number;
+  adminFee?: number;
   pph21: number;
 }
 
 export interface ComputedLineItem extends ReportLineItem {
+  adminFee: number;
   quantity: number;
   grossAmount: number;
   netAmount: number;
