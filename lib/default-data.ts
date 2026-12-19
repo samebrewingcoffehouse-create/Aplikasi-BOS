@@ -21,6 +21,10 @@ export const DEFAULT_SCHOOL_PROFILE: SchoolProfile = {
   letterheadSize3: 14,
   logoLeftDataUrl: '',
   logoRightDataUrl: '',
+  principalSignatureDataUrl: '',
+  treasurerSignatureDataUrl: '',
+  principalSignatureConfig: { visible: true, scale: 1, offsetX: 0, offsetY: 0 },
+  treasurerSignatureConfig: { visible: true, scale: 1, offsetX: 0, offsetY: 0 },
 };
 
 export const DEFAULT_ACTIVITIES: MasterActivity[] = [

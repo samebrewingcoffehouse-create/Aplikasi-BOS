@@ -13,6 +13,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import {
@@ -24,6 +25,7 @@ import {
   combineAccountCode,
   combineArkasCode,
   normalizeLetterheadFontSize,
+  normalizeSignatureConfig,
   splitAccountCode,
   splitArkasCode,
 } from './formatters';
@@ -32,6 +34,8 @@ import {
   ArchivedSpjReport,
   MasterActivity,
   MasterRecipient,
+  ReportAttachment,
+  ReportAttachmentMimeType,
   SchoolProfile,
   UserAccount,
   UserRole,
@@ -140,6 +144,20 @@ function buildProfilePayload(profile: SchoolProfile) {
     ),
     logoLeftDataUrl: (profile.logoLeftDataUrl || '').slice(0, 300000),
     logoRightDataUrl: (profile.logoRightDataUrl || '').slice(0, 300000),
+    principalSignatureDataUrl: (profile.principalSignatureDataUrl || '').slice(
+      0,
+      150000
+    ),
+    treasurerSignatureDataUrl: (profile.treasurerSignatureDataUrl || '').slice(
+      0,
+      150000
+    ),
+    principalSignatureConfig: normalizeSignatureConfig(
+      profile.principalSignatureConfig
+    ),
+    treasurerSignatureConfig: normalizeSignatureConfig(
+      profile.treasurerSignatureConfig
+    ),
   };
 }
 
@@ -381,6 +399,14 @@ export async function loadSharedSchoolData(uid: string): Promise<{
       ),
       logoLeftDataUrl: raw.logoLeftDataUrl ?? '',
       logoRightDataUrl: raw.logoRightDataUrl ?? '',
+      principalSignatureDataUrl: raw.principalSignatureDataUrl ?? '',
+      treasurerSignatureDataUrl: raw.treasurerSignatureDataUrl ?? '',
+      principalSignatureConfig: normalizeSignatureConfig(
+        raw.principalSignatureConfig
+      ),
+      treasurerSignatureConfig: normalizeSignatureConfig(
+        raw.treasurerSignatureConfig
+      ),
       updatedAt: timestampToIso(raw.updatedAt),
     };
 
@@ -487,6 +513,7 @@ export async function loadSharedSchoolData(uid: string): Promise<{
           totalNet: Number(data.totalNet) || 0,
           terbilangText: data.terbilangText || '',
           savedAt: data.savedAt || timestampToIso(data.updatedAt),
+          attachmentCount: Math.max(0, Number(data.attachmentCount) || 0),
         };
       });
 
@@ -754,6 +781,10 @@ export async function saveArchiveCloud(
     totalNet: Math.max(0, Number(report.totalNet) || 0),
     terbilangText: (report.terbilangText || 'Nol Rupiah').slice(0, 500),
     savedAt: (report.savedAt || new Date().toISOString()).slice(0, 60),
+    attachmentCount: Math.max(
+      0,
+      Math.min(50, Math.round(Number(report.attachmentCount) || 0))
+    ),
     updatedBy: uid,
     updatedAt: serverTimestamp(),
   };
@@ -778,9 +809,164 @@ export async function saveArchiveCloud(
   }
 }
 
+function normalizeAttachmentMime(raw: unknown): ReportAttachmentMimeType {
+  if (
+    raw === 'image/jpeg' ||
+    raw === 'image/png' ||
+    raw === 'image/webp' ||
+    raw === 'application/pdf'
+  ) {
+    return raw;
+  }
+  return 'image/jpeg';
+}
+
+export async function listArchiveAttachmentsCloud(
+  reportId: string
+): Promise<ReportAttachment[]> {
+  const path = `archives/${reportId}/attachments`;
+  try {
+    const q = query(
+      collection(db, 'archives', reportId, 'attachments'),
+      where('reportId', '==', reportId),
+      limit(20)
+    );
+    const snap = await getDocs(q);
+    const list: ReportAttachment[] = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: data.id || d.id,
+        fileName: typeof data.fileName === 'string' ? data.fileName : 'lampiran',
+        caption: typeof data.caption === 'string' ? data.caption : '',
+        mimeType: normalizeAttachmentMime(data.mimeType),
+        sizeBytes: Math.max(1, Number(data.sizeBytes) || 1),
+        dataUrl: typeof data.dataUrl === 'string' ? data.dataUrl : '',
+        uploadedAt: data.uploadedAt || timestampToIso(data.updatedAt),
+      };
+    });
+    list.sort((a, b) => (a.uploadedAt || '').localeCompare(b.uploadedAt || ''));
+    return list;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function syncArchiveAttachmentsCloud(
+  uid: string,
+  reportId: string,
+  attachments: ReportAttachment[]
+): Promise<void> {
+  const parentPath = `archives/${reportId}/attachments`;
+  const bounded = attachments.slice(0, 10);
+
+  let existingDocs: { id: string; caption: string; fileName: string; dataUrl: string }[] = [];
+  try {
+    const q = query(
+      collection(db, 'archives', reportId, 'attachments'),
+      where('reportId', '==', reportId),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    existingDocs = snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        caption: typeof data.caption === 'string' ? data.caption : '',
+        fileName: typeof data.fileName === 'string' ? data.fileName : '',
+        dataUrl: typeof data.dataUrl === 'string' ? data.dataUrl : '',
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, parentPath);
+  }
+
+  const existingMap = new Map(existingDocs.map((d) => [d.id, d]));
+  const nextIds = new Set(bounded.map((a) => a.id));
+
+  const ops: Promise<void>[] = [];
+
+  for (const att of bounded) {
+    const attRef = doc(db, 'archives', reportId, 'attachments', att.id);
+    const fileName = (att.fileName.trim() || 'lampiran').slice(0, 200);
+    const caption = (att.caption || '').trim().slice(0, 250);
+    const mimeType = normalizeAttachmentMime(att.mimeType);
+    const dataUrl = (att.dataUrl || '').slice(0, 650000);
+    const sizeBytes = Math.max(1, Math.min(650000, Math.round(att.sizeBytes || 1)));
+    const uploadedAt = (att.uploadedAt || new Date().toISOString()).slice(0, 60);
+
+    const existing = existingMap.get(att.id);
+    if (!existing) {
+      ops.push(
+        setDoc(attRef, {
+          id: att.id,
+          reportId,
+          fileName,
+          caption,
+          mimeType,
+          sizeBytes,
+          dataUrl,
+          uploadedAt,
+          createdBy: uid,
+          updatedBy: uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).catch((error) =>
+          handleFirestoreError(error, OperationType.CREATE, `${parentPath}/${att.id}`)
+        )
+      );
+    } else if (
+      existing.caption !== caption ||
+      existing.fileName !== fileName ||
+      existing.dataUrl !== dataUrl
+    ) {
+      ops.push(
+        updateDoc(attRef, {
+          fileName,
+          caption,
+          mimeType,
+          sizeBytes,
+          dataUrl,
+          uploadedAt,
+          updatedBy: uid,
+          updatedAt: serverTimestamp(),
+        }).catch((error) =>
+          handleFirestoreError(error, OperationType.UPDATE, `${parentPath}/${att.id}`)
+        )
+      );
+    }
+  }
+
+  for (const prev of existingDocs) {
+    if (!nextIds.has(prev.id)) {
+      ops.push(
+        deleteDoc(doc(db, 'archives', reportId, 'attachments', prev.id)).catch(
+          (error) =>
+            handleFirestoreError(
+              error,
+              OperationType.DELETE,
+              `${parentPath}/${prev.id}`
+            )
+        )
+      );
+    }
+  }
+
+  await Promise.all(ops);
+}
+
 export async function deleteArchiveCloud(reportId: string): Promise<void> {
   const path = `archives/${reportId}`;
   try {
+    // Delete subcollection attachments first while parent doc still exists for rules check
+    const attQuery = query(
+      collection(db, 'archives', reportId, 'attachments'),
+      where('reportId', '==', reportId),
+      limit(50)
+    );
+    const attSnap = await getDocs(attQuery);
+    if (!attSnap.empty) {
+      await Promise.all(attSnap.docs.map((d) => deleteDoc(d.ref)));
+    }
     await deleteDoc(doc(db, 'archives', reportId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);

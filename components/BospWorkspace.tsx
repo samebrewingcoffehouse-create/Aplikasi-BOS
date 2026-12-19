@@ -8,12 +8,14 @@ import {
   Building2,
   CheckCircle2,
   Cloud,
-  FileText,
+  FileSpreadsheet,
   FolderKanban,
+  LayoutDashboard,
   Loader2,
   LogOut,
-  Users,
+  UserCheck,
   UserCog,
+  Users,
 } from 'lucide-react';
 import {
   DEFAULT_ACTIVITIES,
@@ -27,15 +29,18 @@ import {
   deleteArchiveCloud,
   deleteRecipientCloud,
   ensureUserAccountRecord,
+  listArchiveAttachmentsCloud,
   listUserAccountsCloud,
   loadSharedSchoolData,
   saveArchiveCloud,
   saveSchoolProfileCloud,
+  syncArchiveAttachmentsCloud,
   upsertActivityCloud,
   upsertRecipientCloud,
 } from '@/lib/firestore-service';
 import {
   computeLineItem,
+  findMatchingSameMonthArchive,
   isUtilityAdminFeeActivity,
   splitAccountCode,
   terbilangIndonesia,
@@ -46,7 +51,9 @@ import {
   MasterActivity,
   MasterRecipient,
   PrintPaperSize,
+  ReportAttachment,
   ReportLineItem,
+  SaveArchiveMode,
   SchoolProfile,
   SpjReportDraft,
   UserAccount,
@@ -55,6 +62,7 @@ import AccountStatusGate from './AccountStatusGate';
 import DocumentPreview from './DocumentPreview';
 import ErrorBoundary from './ErrorBoundary';
 import LoginPage from './LoginPage';
+import TabDashboard from './TabDashboard';
 import Tab1ReportBuilder from './Tab1ReportBuilder';
 import Tab2MasterActivities from './Tab2MasterActivities';
 import Tab3MasterRecipients from './Tab3MasterRecipients';
@@ -84,6 +92,8 @@ function WorkspaceInner() {
   const [draft, setDraft] = useState<SpjReportDraft>(() =>
     createInitialReportDraft(DEFAULT_ACTIVITIES, DEFAULT_RECIPIENTS)
   );
+  const [attachments, setAttachments] = useState<ReportAttachment[]>([]);
+  const [isLoadingAttachments, setIsLoadingAttachments] = useState(false);
 
   const [isSavingArchive, setIsSavingArchive] = useState(false);
   const [paperSize, setPaperSize] = useState<PrintPaperSize>('a4');
@@ -225,6 +235,7 @@ function WorkspaceInner() {
       setActiveTab('report');
       setUserAccount(null);
       setManagedUsers([]);
+      setAttachments([]);
       showToast('success', 'Anda telah logout dari portal.');
     } catch (err) {
       showToast(
@@ -515,7 +526,10 @@ function WorkspaceInner() {
     }
   };
 
-  const handleSaveArchive = async () => {
+  const handleSaveArchive = async (options?: {
+    mode?: SaveArchiveMode;
+    targetReportId?: string;
+  }) => {
     if (!uid) return;
     setIsSavingArchive(true);
     try {
@@ -530,8 +544,27 @@ function WorkspaceInner() {
       const totalNet = computed.reduce((sum, i) => sum + i.netAmount, 0);
       const terbilangText = terbilangIndonesia(totalNet);
 
-      const reportId = draft.id || `spj-${Date.now()}`;
-      const isExisting = archives.some((a) => a.id === reportId);
+      const sameMonthMatch = findMatchingSameMonthArchive(draft, archives);
+      const requestedMode: SaveArchiveMode =
+        options?.mode ?? (sameMonthMatch ? 'update' : 'new');
+
+      const updateTarget =
+        requestedMode === 'update'
+          ? archives.find((a) => a.id === options?.targetReportId) ??
+            sameMonthMatch
+          : null;
+
+      const isExisting = Boolean(updateTarget);
+      let reportId: string;
+      if (updateTarget) {
+        reportId = updateTarget.id;
+      } else {
+        const candidateId = draft.id || `spj-${Date.now()}`;
+        const idAlreadyTaken = archives.some((a) => a.id === candidateId);
+        reportId = idAlreadyTaken
+          ? `spj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+          : candidateId;
+      }
 
       const archiveRecord: ArchivedSpjReport = {
         ...draft,
@@ -541,21 +574,28 @@ function WorkspaceInner() {
         totalNet,
         terbilangText,
         savedAt: new Date().toISOString(),
+        attachmentCount: attachments.length,
       };
 
       await saveArchiveCloud(uid, archiveRecord, isExisting);
+      await syncArchiveAttachmentsCloud(uid, reportId, attachments);
 
       const nextArchives = [
         archiveRecord,
         ...archives.filter((a) => a.id !== archiveRecord.id),
       ];
       setArchives(nextArchives);
-      setDraft({
-        ...draft,
-        id: `spj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      });
+      setDraft((curr) => ({
+        ...curr,
+        id: reportId,
+      }));
 
-      showToast('success', 'Laporan otomatis tersimpan ke Cloud Firebase.');
+      showToast(
+        'success',
+        isExisting
+          ? 'Kegiatan bulan yang sama & lampiran berhasil diperbarui.'
+          : 'Laporan baru & lampiran berhasil disimpan ke Cloud Firebase.'
+      );
     } catch (err) {
       showToast(
         'error',
@@ -588,7 +628,26 @@ function WorkspaceInner() {
         adminFee: Math.max(0, Number(item.adminFee) || 0),
       })),
     });
+    setAttachments([]);
     showToast('success', 'Laporan dimuat ke Pratinjau. Siap dicetak atau diedit.');
+    if ((report.attachmentCount ?? 0) > 0) {
+      setIsLoadingAttachments(true);
+      void listArchiveAttachmentsCloud(report.id)
+        .then((loaded) => {
+          setAttachments(loaded);
+        })
+        .catch((err) => {
+          showToast(
+            'error',
+            err instanceof Error
+              ? `Gagal memuat lampiran: ${err.message}`
+              : 'Gagal memuat lampiran laporan.'
+          );
+        })
+        .finally(() => {
+          setIsLoadingAttachments(false);
+        });
+    }
   };
 
   const handleDeleteArchive = async (reportId: string) => {
@@ -665,7 +724,8 @@ function WorkspaceInner() {
     label: string;
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
-    { id: 'report', label: 'Input & Pratinjau', icon: FileText },
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+    { id: 'report', label: 'Input & Pratinjau', icon: FileSpreadsheet },
     { id: 'activities', label: 'Master Kegiatan', icon: FolderKanban },
     { id: 'recipients', label: 'Master Penerima', icon: Users },
     { id: 'profile', label: 'Profil & Logo', icon: Building2 },
@@ -688,19 +748,19 @@ function WorkspaceInner() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col print:bg-white print:block">
+      <div className="min-h-screen bg-[#F4F6FA] text-[#0F172A] flex flex-col print:bg-white print:block">
         {/* Top Bar Contract (3 Zona Satu Baris) - Disembunyikan saat Cetak */}
-        <header className="no-print sticky top-0 z-30 bg-white border-b border-slate-200">
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3 sm:gap-6">
+        <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200/90">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
             {/* Zona 1: Judul Aplikasi Satu Baris */}
-            <div className="font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 truncate min-w-0 xl:whitespace-nowrap xl:shrink-0">
+            <div className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 truncate min-w-0 xl:whitespace-nowrap xl:shrink-0">
               Sistem Laporan SPJ &amp; Kwitansi BOSP
             </div>
 
-            {/* Zona 2: 4–5 Nav Links Satu Baris (Desktop) */}
+            {/* Zona 2: Nav Links dengan Icon di Tiap Menu (Desktop) */}
             <nav
               aria-label="Navigasi Utama"
-              className="hidden xl:flex items-center gap-5 h-full"
+              className="hidden xl:flex items-center gap-1 h-full"
             >
               {visibleTabs.map((tab) => {
                 const isActive = currentTab === tab.id;
@@ -709,39 +769,33 @@ function WorkspaceInner() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`relative h-full inline-flex items-center gap-1.5 text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    className={`relative h-full inline-flex items-center gap-1.5 px-2.5 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset ${
                       isActive
-                        ? 'text-blue-700'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? 'text-blue-700 font-semibold'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/80'
                     }`}
                   >
-                    <tab.icon className="w-4 h-4" />
-                    {tab.label}
+                    <tab.icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isActive ? 'text-blue-700' : 'text-slate-400'
+                      }`}
+                    />
+                    <span>{tab.label}</span>
                     {isActive && (
-                      <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-700" />
+                      <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-blue-700 rounded-t-full" />
                     )}
                   </button>
                 );
               })}
             </nav>
 
-            {/* Zona 3: Status Cloud Firebase Aktif & Logout */}
-            <div className="flex items-center gap-2 shrink-0">
-              <span
-                title={`${userAccount.displayName} (${
-                  isAdmin ? 'Admin' : 'Operator'
-                }) · ${userAccount.email}`}
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md whitespace-nowrap shrink-0"
-              >
-                <Cloud className="w-3.5 h-3.5 text-emerald-600" />
-                <span className="hidden sm:inline">Cloud Firebase Aktif</span>
-                <span className="sm:hidden">Cloud</span>
-              </span>
+            {/* Zona 3: Aksi Utama Logout */}
+            <div className="flex items-center shrink-0">
               <button
                 type="button"
                 onClick={handleSignOut}
                 title={`Logout (${userAccount.displayName})`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-md hover:bg-red-100 transition-colors whitespace-nowrap shrink-0"
+                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50/90 border border-red-200 rounded-md hover:bg-red-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 Logout
@@ -749,12 +803,12 @@ function WorkspaceInner() {
             </div>
           </div>
 
-          {/* Navigasi Responsif untuk Tablet/Mobile (< xl) */}
+          {/* Navigasi Responsif untuk Tablet/Mobile (< xl) dengan Icon */}
           <nav
             aria-label="Navigasi Responsif"
-            className="xl:hidden border-t border-slate-200 bg-slate-50 px-4 overflow-x-auto"
+            className="xl:hidden border-t border-slate-200 bg-slate-50/90 px-4 overflow-x-auto"
           >
-            <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2">
               {visibleTabs.map((tab) => {
                 const isActive = currentTab === tab.id;
                 return (
@@ -762,14 +816,18 @@ function WorkspaceInner() {
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`py-2.5 inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                    className={`py-2.5 px-2.5 inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                       isActive
-                        ? 'border-blue-700 text-blue-700'
+                        ? 'border-blue-700 text-blue-700 font-semibold'
                         : 'border-transparent text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <tab.icon className="w-3.5 h-3.5" />
-                    {tab.label}
+                    <tab.icon
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isActive ? 'text-blue-700' : 'text-slate-400'
+                      }`}
+                    />
+                    <span>{tab.label}</span>
                   </button>
                 );
               })}
@@ -778,16 +836,31 @@ function WorkspaceInner() {
         </header>
 
         {/* Konten Utama Workspace */}
-        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 print:max-w-none print:p-0 print:m-0">
-          <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 print:max-w-none print:p-0 print:m-0">
+          <div className="no-print mb-5 pb-3 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-500">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium text-slate-800">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+                <UserCheck className="w-3.5 h-3.5 text-blue-700" />
                 {userAccount.displayName}
               </span>
               <span aria-hidden="true">·</span>
               <span>{isAdmin ? 'Admin Utama' : 'Operator / Bendahara'}</span>
               <span aria-hidden="true">·</span>
-              <span>Data Sekolah Bersama ({schoolProfile.schoolName})</span>
+              <span className="text-slate-700 font-medium">
+                {schoolProfile.schoolName}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
+                <Cloud className="w-3.5 h-3.5 text-emerald-600" />
+                Cloud Firebase Tersinkron
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 tabular-nums text-slate-500">
+              <span>{activities.length} Kegiatan</span>
+              <span aria-hidden="true">·</span>
+              <span>{recipients.length} Penerima</span>
+              <span aria-hidden="true">·</span>
+              <span>{archives.length} Arsip Laporan</span>
             </div>
           </div>
 
@@ -798,6 +871,22 @@ function WorkspaceInner() {
             transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
             className="print:transform-none print:opacity-100"
           >
+            {currentTab === 'dashboard' && (
+              <TabDashboard
+                archives={archives}
+                onLoadArchiveAndOpen={(report) => {
+                  handleLoadArchive(report);
+                  setActiveTab('report');
+                }}
+                onDeleteArchive={handleDeleteArchive}
+                onCreateNewReport={() => {
+                  setDraft(createInitialReportDraft(activities, recipients));
+                  setAttachments([]);
+                  setActiveTab('report');
+                }}
+              />
+            )}
+
             {currentTab === 'report' && (
               <Tab1ReportBuilder
                 profile={schoolProfile}
@@ -809,13 +898,18 @@ function WorkspaceInner() {
                 onSaveArchive={handleSaveArchive}
                 onLoadArchive={handleLoadArchive}
                 onDeleteArchive={handleDeleteArchive}
-                onResetDraft={() =>
-                  setDraft(createInitialReportDraft(activities, recipients))
-                }
+                onResetDraft={() => {
+                  setDraft(createInitialReportDraft(activities, recipients));
+                  setAttachments([]);
+                }}
                 isSavingArchive={isSavingArchive}
                 isCloudConnected={true}
                 paperSize={paperSize}
                 onChangePaperSize={setPaperSize}
+                attachments={attachments}
+                onChangeAttachments={setAttachments}
+                isLoadingAttachments={isLoadingAttachments}
+                onSaveProfile={handleSaveProfile}
               />
             )}
 
@@ -859,6 +953,8 @@ function WorkspaceInner() {
               profile={schoolProfile}
               draft={draft}
               paperSize={paperSize}
+              attachments={attachments}
+              includeAttachmentsInPrint={true}
             />
           </div>
         )}

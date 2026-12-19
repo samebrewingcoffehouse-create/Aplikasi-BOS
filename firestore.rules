@@ -70,6 +70,16 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSignatureConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll(['visible', 'scale', 'offsetX', 'offsetY'])
+        && cfg.keys().hasOnly(['visible', 'scale', 'offsetX', 'offsetY'])
+        && cfg.visible is bool
+        && cfg.scale is number && cfg.scale >= 0.4 && cfg.scale <= 2.5
+        && cfg.offsetX is number && cfg.offsetX >= -100 && cfg.offsetX <= 100
+        && cfg.offsetY is number && cfg.offsetY >= -80 && cfg.offsetY <= 80;
+    }
+
     function isValidSchoolProfile(data) {
       return data.keys().hasAll([
           'schoolName', 'addressRegion', 'principalName', 'principalNip',
@@ -82,6 +92,8 @@ service cloud.firestore {
           'treasurerName', 'treasurerNip', 'letterheadLine1', 'letterheadLine2',
           'letterheadLine3', 'letterheadSize1', 'letterheadSize2', 'letterheadSize3',
           'logoLeftDataUrl', 'logoRightDataUrl',
+          'principalSignatureDataUrl', 'treasurerSignatureDataUrl',
+          'principalSignatureConfig', 'treasurerSignatureConfig',
           'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 200
@@ -98,6 +110,10 @@ service cloud.firestore {
         && (!('letterheadSize3' in data) || (data.letterheadSize3 is number && data.letterheadSize3 >= 8 && data.letterheadSize3 <= 24))
         && data.logoLeftDataUrl is string && data.logoLeftDataUrl.size() <= 300000
         && data.logoRightDataUrl is string && data.logoRightDataUrl.size() <= 300000
+        && (!('principalSignatureDataUrl' in data) || (data.principalSignatureDataUrl is string && data.principalSignatureDataUrl.size() <= 150000 && (data.principalSignatureDataUrl == '' || data.principalSignatureDataUrl.matches('^data:image/(png|jpeg|webp);base64,.*'))))
+        && (!('treasurerSignatureDataUrl' in data) || (data.treasurerSignatureDataUrl is string && data.treasurerSignatureDataUrl.size() <= 150000 && (data.treasurerSignatureDataUrl == '' || data.treasurerSignatureDataUrl.matches('^data:image/(png|jpeg|webp);base64,.*'))))
+        && (!('principalSignatureConfig' in data) || isValidSignatureConfig(data.principalSignatureConfig))
+        && (!('treasurerSignatureConfig' in data) || isValidSignatureConfig(data.treasurerSignatureConfig))
         && data.createdBy is string && isValidId(data.createdBy)
         && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
         && data.createdAt is timestamp
@@ -160,7 +176,7 @@ service cloud.firestore {
           'accountCode', 'accountNumber', 'accountName', 'paymentDescription',
           'fiscalYear', 'fundingSource', 'periodStage', 'placeAndDate', 'attachmentTitle',
           'printFont', 'items', 'totalGross', 'totalPph21', 'totalNet', 'terbilangText',
-          'savedAt', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+          'savedAt', 'attachmentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == reportId && isValidId(data.id)
         && data.activityId is string && data.activityId.size() <= 128
@@ -183,6 +199,36 @@ service cloud.firestore {
         && data.totalNet is number && data.totalNet >= 0
         && data.terbilangText is string && data.terbilangText.size() >= 1 && data.terbilangText.size() <= 500
         && data.savedAt is string && data.savedAt.size() >= 1 && data.savedAt.size() <= 60
+        && (!('attachmentCount' in data) || (data.attachmentCount is number && data.attachmentCount >= 0 && data.attachmentCount <= 50))
+        && data.createdBy is string && isValidId(data.createdBy)
+        && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReportAttachment(data, reportId, attachmentId) {
+      return data.keys().hasAll([
+          'id', 'reportId', 'fileName', 'caption', 'mimeType', 'sizeBytes',
+          'dataUrl', 'uploadedAt', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'reportId', 'fileName', 'caption', 'mimeType', 'sizeBytes',
+          'dataUrl', 'uploadedAt', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == attachmentId && isValidId(data.id)
+        && data.reportId is string && data.reportId == reportId && isValidId(data.reportId)
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && data.caption is string && data.caption.size() <= 250
+        && data.mimeType is string && (
+          data.mimeType == 'image/jpeg' ||
+          data.mimeType == 'image/png' ||
+          data.mimeType == 'image/webp' ||
+          data.mimeType == 'application/pdf'
+        )
+        && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 650000
+        && data.dataUrl is string && data.dataUrl.size() >= 25 && data.dataUrl.size() <= 650000
+        && data.dataUrl.matches('^data:(image/(jpeg|png|webp)|application/pdf);base64,.*')
+        && data.uploadedAt is string && data.uploadedAt.size() >= 1 && data.uploadedAt.size() <= 60
         && data.createdBy is string && isValidId(data.createdBy)
         && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
         && data.createdAt is timestamp
@@ -277,7 +323,10 @@ service cloud.firestore {
           'schoolName', 'addressRegion', 'principalName', 'principalNip',
           'treasurerName', 'treasurerNip', 'letterheadLine1', 'letterheadLine2',
           'letterheadLine3', 'letterheadSize1', 'letterheadSize2', 'letterheadSize3',
-          'logoLeftDataUrl', 'logoRightDataUrl', 'updatedBy', 'updatedAt'
+          'logoLeftDataUrl', 'logoRightDataUrl',
+          'principalSignatureDataUrl', 'treasurerSignatureDataUrl',
+          'principalSignatureConfig', 'treasurerSignatureConfig',
+          'updatedBy', 'updatedAt'
         ]);
       allow delete: if false;
     }
@@ -352,9 +401,46 @@ service cloud.firestore {
           'accountCode', 'accountNumber', 'accountName', 'paymentDescription',
           'fiscalYear', 'fundingSource', 'periodStage', 'placeAndDate',
           'attachmentTitle', 'printFont', 'items', 'totalGross', 'totalPph21',
-          'totalNet', 'terbilangText', 'savedAt', 'updatedBy', 'updatedAt'
+          'totalNet', 'terbilangText', 'savedAt', 'attachmentCount', 'updatedBy', 'updatedAt'
         ]);
       allow delete: if isValidId(reportId) && isActiveMember();
+
+      // Subkoleksi Lampiran Bukti Pendukung per Laporan SPJ
+      match /attachments/{attachmentId} {
+        allow get: if isValidId(reportId)
+          && isValidId(attachmentId)
+          && isActiveMember()
+          && exists(/databases/$(database)/documents/archives/$(reportId));
+        allow list: if isActiveMember()
+          && resource.data.reportId == reportId
+          && exists(/databases/$(database)/documents/archives/$(reportId));
+        allow create: if isValidId(reportId)
+          && isValidId(attachmentId)
+          && isActiveMember()
+          && isValidReportAttachment(incoming(), reportId, attachmentId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/archives/$(reportId));
+        allow update: if isValidId(reportId)
+          && isValidId(attachmentId)
+          && isActiveMember()
+          && isValidReportAttachment(incoming(), reportId, attachmentId)
+          && incoming().id == existing().id
+          && incoming().reportId == existing().reportId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/archives/$(reportId))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fileName', 'caption', 'mimeType', 'sizeBytes',
+            'dataUrl', 'uploadedAt', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(reportId)
+          && isValidId(attachmentId)
+          && isActiveMember()
+          && exists(/databases/$(database)/documents/archives/$(reportId));
+      }
     }
   }
 }

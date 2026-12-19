@@ -1,4 +1,10 @@
-import { ComputedLineItem, ReportLineItem } from './types';
+import {
+  ArchivedSpjReport,
+  ComputedLineItem,
+  ReportLineItem,
+  SignatureTransform,
+  SpjReportDraft,
+} from './types';
 
 export function formatRupiah(amount: number, withPrefix = true): string {
   const safe = Math.round(Number.isFinite(amount) ? amount : 0);
@@ -129,6 +135,169 @@ export function computeLineItem(
   };
 }
 
+const INDONESIAN_MONTH_PATTERNS: { month: number; pattern: RegExp }[] = [
+  { month: 1, pattern: /\b(?:januari|jan)\b/i },
+  { month: 2, pattern: /\b(?:februari|pebruari|feb|peb)\b/i },
+  { month: 3, pattern: /\b(?:maret|mar)\b/i },
+  { month: 4, pattern: /\b(?:april|apr)\b/i },
+  { month: 5, pattern: /\bmei\b/i },
+  { month: 6, pattern: /\b(?:juni|jun)\b/i },
+  { month: 7, pattern: /\b(?:juli|jul)\b/i },
+  { month: 8, pattern: /\b(?:agustus|agu|agt|ags)\b/i },
+  { month: 9, pattern: /\b(?:september|sept|sep)\b/i },
+  { month: 10, pattern: /\b(?:oktober|okt)\b/i },
+  { month: 11, pattern: /\b(?:november|nopember|nov|nop)\b/i },
+  { month: 12, pattern: /\b(?:desember|des)\b/i },
+];
+
+function extractMonthAndYearFromText(text: string): {
+  month: number | null;
+  year: string | null;
+} {
+  const clean = (text || '').trim();
+  if (!clean) return { month: null, year: null };
+
+  const yearMatch = clean.match(/\b(20\d{2}|19\d{2})\b/);
+  const year = yearMatch ? yearMatch[1] : null;
+
+  for (const entry of INDONESIAN_MONTH_PATTERNS) {
+    if (entry.pattern.test(clean)) {
+      return { month: entry.month, year };
+    }
+  }
+
+  const dmyMatch = clean.match(/\b\d{1,2}[/-](\d{1,2})[/-](20\d{2})\b/);
+  if (dmyMatch) {
+    const parsedMonth = Number(dmyMatch[1]);
+    if (parsedMonth >= 1 && parsedMonth <= 12) {
+      return { month: parsedMonth, year: dmyMatch[2] };
+    }
+  }
+
+  const ymdMatch = clean.match(/\b(20\d{2})[/-](\d{1,2})[/-]\d{1,2}\b/);
+  if (ymdMatch) {
+    const parsedMonth = Number(ymdMatch[2]);
+    if (parsedMonth >= 1 && parsedMonth <= 12) {
+      return { month: parsedMonth, year: ymdMatch[1] };
+    }
+  }
+
+  return { month: null, year };
+}
+
+export function extractReportMonthKey(
+  report: Pick<SpjReportDraft, 'periodStage' | 'placeAndDate' | 'fiscalYear'>
+): string {
+  const fromPeriod = extractMonthAndYearFromText(report.periodStage);
+  const fromDate = extractMonthAndYearFromText(report.placeAndDate);
+
+  const month = fromPeriod.month ?? fromDate.month;
+  const year =
+    fromPeriod.year ??
+    fromDate.year ??
+    (report.fiscalYear || '').trim().slice(0, 10);
+
+  if (month !== null) {
+    const monthStr = String(month).padStart(2, '0');
+    return `${year || '0000'}-${monthStr}`;
+  }
+
+  const fallbackPeriod = (report.periodStage || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+  return `raw:${year || '0000'}:${fallbackPeriod}`;
+}
+
+const INDONESIAN_MONTH_NAMES = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+export function formatReportMonthLabel(monthKey: string): string {
+  const ymMatch = monthKey.match(/^(\d{4})-(\d{2})$/);
+  if (ymMatch) {
+    const year = ymMatch[1];
+    const monthIdx = Number(ymMatch[2]) - 1;
+    const monthName = INDONESIAN_MONTH_NAMES[monthIdx];
+    if (monthName) {
+      return year === '0000' ? monthName : `${monthName} ${year}`;
+    }
+  }
+  if (monthKey.startsWith('raw:')) {
+    const parts = monthKey.split(':');
+    const year = parts[1] && parts[1] !== '0000' ? parts[1] : '';
+    const period = parts.slice(2).join(':').trim();
+    if (period && year) return `${period} (${year})`;
+    return period || year || 'Periode Lainnya';
+  }
+  return monthKey || 'Periode Lainnya';
+}
+
+export function isSameArchiveActivity(
+  a: Pick<
+    SpjReportDraft,
+    'activityId' | 'activityCode' | 'activityName' | 'arkasCode'
+  >,
+  b: Pick<
+    SpjReportDraft,
+    'activityId' | 'activityCode' | 'activityName' | 'arkasCode'
+  >
+): boolean {
+  const codeA = (a.activityCode || '').trim().toLowerCase();
+  const codeB = (b.activityCode || '').trim().toLowerCase();
+  const nameA = (a.activityName || '').trim().toLowerCase();
+  const nameB = (b.activityName || '').trim().toLowerCase();
+  const arkasA = (a.arkasCode || '').trim().toLowerCase();
+  const arkasB = (b.arkasCode || '').trim().toLowerCase();
+
+  if (codeA && codeB && nameA && nameB) {
+    return codeA === codeB && nameA === nameB;
+  }
+  if (arkasA && arkasB) {
+    return arkasA === arkasB;
+  }
+  if (nameA && nameB) {
+    return nameA === nameB;
+  }
+  return Boolean(a.activityId && b.activityId && a.activityId === b.activityId);
+}
+
+export function findMatchingSameMonthArchive(
+  draft: SpjReportDraft,
+  archives: ArchivedSpjReport[]
+): ArchivedSpjReport | null {
+  const draftMonthKey = extractReportMonthKey(draft);
+
+  const exactIdSameMonth = archives.find(
+    (arc) =>
+      arc.id === draft.id &&
+      extractReportMonthKey(arc) === draftMonthKey &&
+      (isSameArchiveActivity(draft, arc) ||
+        (Boolean(draft.activityId) && draft.activityId === arc.activityId))
+  );
+  if (exactIdSameMonth) {
+    return exactIdSameMonth;
+  }
+
+  const sameActivityAndMonth = archives.find(
+    (arc) =>
+      extractReportMonthKey(arc) === draftMonthKey &&
+      isSameArchiveActivity(draft, arc)
+  );
+  return sameActivityAndMonth ?? null;
+}
+
 export function splitArkasCode(raw: string): {
   activityCode: string;
   activityName: string;
@@ -243,6 +412,94 @@ export function compressImageToDataUrl(file: File, maxDimension = 200): Promise<
   });
 }
 
+export const MAX_SIGNATURE_DATA_URL_LENGTH = 150_000;
+
+export function compressSignatureToDataUrl(
+  file: File,
+  maxDimension = 360
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca berkas tanda tangan.'));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () =>
+        reject(new Error('Berkas tanda tangan bukan gambar yang valid.'));
+      img.onload = () => {
+        const dims = [maxDimension, 280, 220];
+        for (const dim of dims) {
+          const scale = Math.min(1, dim / Math.max(img.width, img.height));
+          const targetWidth = Math.max(1, Math.round(img.width * scale));
+          const targetHeight = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas tidak tersedia di browser.'));
+            return;
+          }
+          ctx.clearRect(0, 0, targetWidth, targetHeight);
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+          const pngUrl = canvas.toDataURL('image/png');
+          if (pngUrl.length <= MAX_SIGNATURE_DATA_URL_LENGTH) {
+            resolve(pngUrl);
+            return;
+          }
+
+          const webpUrl = canvas.toDataURL('image/webp', 0.85);
+          if (webpUrl.length <= MAX_SIGNATURE_DATA_URL_LENGTH) {
+            resolve(webpUrl);
+            return;
+          }
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetWidth, targetHeight);
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+          const jpegUrl = canvas.toDataURL('image/jpeg', 0.82);
+          if (jpegUrl.length <= MAX_SIGNATURE_DATA_URL_LENGTH) {
+            resolve(jpegUrl);
+            return;
+          }
+        }
+
+        reject(
+          new Error(
+            'Ukuran gambar tanda tangan terlalu besar. Gunakan gambar PNG/JPG yang lebih ringkas.'
+          )
+        );
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export const DEFAULT_SIGNATURE_CONFIG: SignatureTransform = {
+  visible: true,
+  scale: 1,
+  offsetX: 0,
+  offsetY: 0,
+};
+
+function clampNumber(value: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
+export function normalizeSignatureConfig(
+  raw?: Partial<SignatureTransform> | null
+): SignatureTransform {
+  return {
+    visible: typeof raw?.visible === 'boolean' ? raw.visible : true,
+    scale: Number(clampNumber(raw?.scale, 0.4, 2.5, 1).toFixed(2)),
+    offsetX: Math.round(clampNumber(raw?.offsetX, -100, 100, 0)),
+    offsetY: Math.round(clampNumber(raw?.offsetY, -80, 80, 0)),
+  };
+}
+
 export const LETTERHEAD_FONT_SIZES = [
   8, 9, 10, 10.5, 11, 11.5, 12, 13, 14, 15, 16, 18, 20, 22, 24,
 ] as const;
@@ -323,4 +580,136 @@ export function getLetterheadMiniClass(
 ): string {
   const normalized = normalizeLetterheadFontSize(value, fallback);
   return LETTERHEAD_MINI_SIZE_CLASSES[normalized] || 'text-[11px]';
+}
+
+export const MAX_ATTACHMENTS_PER_REPORT = 10;
+export const MAX_PDF_ATTACHMENT_BYTES = 350 * 1024; // 350 KB raw (~470 KB base64)
+export const MAX_ATTACHMENT_DATA_URL_LENGTH = 650_000;
+
+export function formatFileSize(bytes: number): string {
+  const safe = Math.max(0, Number(bytes) || 0);
+  if (safe < 1024) return `${safe} B`;
+  if (safe < 1024 * 1024) return `${Math.round(safe / 1024)} KB`;
+  return `${(safe / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function stripFileExtension(fileName: string): string {
+  return fileName.replace(/\.[^/.]+$/, '').trim();
+}
+
+export function estimateDataUrlBytes(dataUrl: string): number {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return dataUrl.length;
+  const base64 = dataUrl.slice(commaIdx + 1);
+  return Math.max(1, Math.round((base64.length * 3) / 4));
+}
+
+export function compressAttachmentImage(file: File): Promise<{
+  dataUrl: string;
+  mimeType: 'image/jpeg' | 'image/webp';
+  sizeBytes: number;
+}> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca berkas gambar.'));
+    reader.onload = () => {
+      const img = new window.Image();
+      img.onerror = () => reject(new Error('Berkas gambar tidak valid.'));
+      img.onload = () => {
+        const attempts = [
+          { maxDim: 1400, quality: 0.8 },
+          { maxDim: 1200, quality: 0.72 },
+          { maxDim: 1000, quality: 0.62 },
+          { maxDim: 800, quality: 0.55 },
+        ];
+
+        for (const attempt of attempts) {
+          const scale = Math.min(
+            1,
+            attempt.maxDim / Math.max(img.width, img.height)
+          );
+          const targetWidth = Math.max(1, Math.round(img.width * scale));
+          const targetHeight = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas tidak tersedia di browser.'));
+            return;
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetWidth, targetHeight);
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+          const jpegUrl = canvas.toDataURL('image/jpeg', attempt.quality);
+          if (jpegUrl.length <= MAX_ATTACHMENT_DATA_URL_LENGTH) {
+            resolve({
+              dataUrl: jpegUrl,
+              mimeType: 'image/jpeg',
+              sizeBytes: estimateDataUrlBytes(jpegUrl),
+            });
+            return;
+          }
+
+          const webpUrl = canvas.toDataURL('image/webp', attempt.quality);
+          if (webpUrl.length <= MAX_ATTACHMENT_DATA_URL_LENGTH) {
+            resolve({
+              dataUrl: webpUrl,
+              mimeType: 'image/webp',
+              sizeBytes: estimateDataUrlBytes(webpUrl),
+            });
+            return;
+          }
+        }
+
+        reject(
+          new Error(
+            'Ukuran gambar masih terlalu besar setelah dikompresi. Gunakan foto beresolusi lebih kecil.'
+          )
+        );
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function readPdfAttachment(file: File): Promise<{
+  dataUrl: string;
+  sizeBytes: number;
+}> {
+  return new Promise((resolve, reject) => {
+    if (file.size > MAX_PDF_ATTACHMENT_BYTES) {
+      reject(
+        new Error(
+          `Ukuran PDF "${file.name}" (${formatFileSize(file.size)}) melebihi batas 350 KB. Kompres PDF atau unggah sebagai foto JPG/PNG.`
+        )
+      );
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca berkas PDF.'));
+    reader.onload = () => {
+      const result = String(reader.result || '');
+      if (!result.startsWith('data:application/pdf;base64,')) {
+        reject(new Error('Format berkas PDF tidak valid.'));
+        return;
+      }
+      if (result.length > MAX_ATTACHMENT_DATA_URL_LENGTH) {
+        reject(
+          new Error(
+            `Berkas PDF "${file.name}" terlalu besar untuk disimpan di Cloud.`
+          )
+        );
+        return;
+      }
+      resolve({
+        dataUrl: result,
+        sizeBytes: file.size || estimateDataUrlBytes(result),
+      });
+    };
+    reader.readAsDataURL(file);
+  });
 }

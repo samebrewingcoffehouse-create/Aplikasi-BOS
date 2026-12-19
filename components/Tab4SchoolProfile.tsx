@@ -1,11 +1,22 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Image as ImageIcon, Save, Trash2, Upload } from 'lucide-react';
+import {
+  Building2,
+  Eye,
+  Image as ImageIcon,
+  PenTool,
+  Save,
+  Trash2,
+  Type,
+  Upload,
+  UserCheck,
+} from 'lucide-react';
 import {
   DEFAULT_LETTERHEAD_SIZES,
   LETTERHEAD_FONT_SIZES,
   compressImageToDataUrl,
+  compressSignatureToDataUrl,
   getLetterheadMiniClass,
 } from '@/lib/formatters';
 import { SchoolProfile } from '@/lib/types';
@@ -22,6 +33,7 @@ export default function Tab4SchoolProfile({
   const [formState, setFormState] = useState<SchoolProfile>(profile);
   const [isSaving, setIsSaving] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
+  const [signatureError, setSignatureError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,15 +88,63 @@ export default function Tab4SchoolProfile({
     }
   };
 
+  const handleSignatureUpload = async (
+    role: 'principal' | 'treasurer',
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setSignatureError(null);
+    setIsSaving(true);
+    try {
+      const compressedDataUrl = await compressSignatureToDataUrl(file, 360);
+      const updated: SchoolProfile = {
+        ...formState,
+        ...(role === 'principal'
+          ? { principalSignatureDataUrl: compressedDataUrl }
+          : { treasurerSignatureDataUrl: compressedDataUrl }),
+      };
+      setFormState(updated);
+      await onSaveProfile(updated);
+    } catch (err) {
+      setSignatureError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memproses gambar tanda tangan.'
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleRemoveSignature = async (role: 'principal' | 'treasurer') => {
+    setIsSaving(true);
+    try {
+      const updated: SchoolProfile = {
+        ...formState,
+        ...(role === 'principal'
+          ? { principalSignatureDataUrl: '' }
+          : { treasurerSignatureDataUrl: '' }),
+      };
+      setFormState(updated);
+      await onSaveProfile(updated);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[1.15fr_0.85fr] gap-6 items-start">
       {/* Formulir Identitas Sekolah & Kop Surat */}
-      <section className="bg-white border border-slate-200 rounded-lg p-6">
+      <section className="bg-white border border-slate-200/90 rounded-lg p-6">
         <div className="pb-4 border-b border-slate-200 mb-5">
-          <h1 className="font-display text-lg font-semibold text-slate-900">
+          <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+            <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
             Profil Sekolah, Pejabat Penandatangan &amp; Kop Surat
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 mt-1">
             Perubahan data langsung disimpan ke database dan diterapkan pada kedua dokumen cetak.
           </p>
         </div>
@@ -122,7 +182,12 @@ export default function Tab4SchoolProfile({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-4 border-t border-slate-200">
+          <div className="space-y-4 pt-4 border-t border-slate-200">
+            <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <UserCheck className="w-4 h-4 text-blue-700 shrink-0" />
+              Pejabat Penandatangan Dokumen
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Nama Kepala Sekolah
@@ -183,9 +248,11 @@ export default function Tab4SchoolProfile({
               />
             </div>
           </div>
+          </div>
 
           <div className="space-y-3 pt-4 border-t border-slate-200">
-            <h2 className="font-display text-sm font-semibold text-slate-900">
+            <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <Type className="w-4 h-4 text-blue-700 shrink-0" />
               Kop Surat 3 Baris (Halaman 2 Lampiran)
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-[1fr_130px] gap-3">
@@ -327,9 +394,10 @@ export default function Tab4SchoolProfile({
 
       {/* Panel Upload 2 Logo & Pratinjau Kop Surat */}
       <section className="space-y-6">
-        <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+        <div className="bg-white border border-slate-200/90 rounded-lg p-6 space-y-5">
           <div className="pb-3 border-b border-slate-200">
-            <h2 className="font-display text-base font-semibold text-slate-900">
+            <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+              <ImageIcon className="w-4 h-4 text-blue-700 shrink-0" />
               Unggah 2 Logo Kop Surat
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -432,9 +500,123 @@ export default function Tab4SchoolProfile({
           </div>
         </div>
 
+        {/* Unggah Tanda Tangan Kepala Sekolah & Bendahara */}
+        <div className="bg-white border border-slate-200/90 rounded-lg p-6 space-y-5">
+          <div className="pb-3 border-b border-slate-200">
+            <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+              <PenTool className="w-4 h-4 text-blue-700 shrink-0" />
+              Unggah Tanda Tangan Pejabat
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Tanda tangan otomatis tampil pada Kwitansi &amp; Lembar Penerimaan Honor. Gunakan gambar PNG transparan atau foto rapi di kertas putih.
+            </p>
+          </div>
+
+          {signatureError && (
+            <div className="p-3 text-xs text-red-700 bg-red-50 border border-red-200 rounded-md">
+              {signatureError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* TTD Kepala Sekolah */}
+            <div className="border border-slate-200 rounded-md p-4 bg-slate-50/50 flex flex-col items-center text-center space-y-3">
+              <div className="text-xs font-semibold text-slate-800">
+                Tanda Tangan Kepala Sekolah
+              </div>
+              <div className="w-full h-24 border border-dashed border-slate-300 bg-white rounded-md flex items-center justify-center overflow-hidden p-2">
+                {formState.principalSignatureDataUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={formState.principalSignatureDataUrl}
+                    alt="Tanda Tangan Kepala Sekolah"
+                    referrerPolicy="no-referrer"
+                    className="max-w-full max-h-full object-contain mix-blend-multiply"
+                  />
+                ) : (
+                  <PenTool className="w-6 h-6 text-slate-300" />
+                )}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate max-w-full">
+                {formState.principalName || 'Kepala Sekolah'}
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 cursor-pointer transition-colors whitespace-nowrap">
+                  <Upload className="w-3.5 h-3.5" />
+                  Pilih TTD Kepsek
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => handleSignatureUpload('principal', e)}
+                    className="sr-only"
+                  />
+                </label>
+                {formState.principalSignatureDataUrl && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => handleRemoveSignature('principal')}
+                    className="p-1.5 text-slate-500 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
+                    aria-label="Hapus Tanda Tangan Kepala Sekolah"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* TTD Bendahara */}
+            <div className="border border-slate-200 rounded-md p-4 bg-slate-50/50 flex flex-col items-center text-center space-y-3">
+              <div className="text-xs font-semibold text-slate-800">
+                Tanda Tangan Bendahara BOSP
+              </div>
+              <div className="w-full h-24 border border-dashed border-slate-300 bg-white rounded-md flex items-center justify-center overflow-hidden p-2">
+                {formState.treasurerSignatureDataUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={formState.treasurerSignatureDataUrl}
+                    alt="Tanda Tangan Bendahara BOSP"
+                    referrerPolicy="no-referrer"
+                    className="max-w-full max-h-full object-contain mix-blend-multiply"
+                  />
+                ) : (
+                  <PenTool className="w-6 h-6 text-slate-300" />
+                )}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate max-w-full">
+                {formState.treasurerName || 'Bendahara BOSP'}
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 cursor-pointer transition-colors whitespace-nowrap">
+                  <Upload className="w-3.5 h-3.5" />
+                  Pilih TTD Bendahara
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    onChange={(e) => handleSignatureUpload('treasurer', e)}
+                    className="sr-only"
+                  />
+                </label>
+                {formState.treasurerSignatureDataUrl && (
+                  <button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={() => handleRemoveSignature('treasurer')}
+                    className="p-1.5 text-slate-500 hover:text-red-600 rounded-md hover:bg-red-50 transition-colors"
+                    aria-label="Hapus Tanda Tangan Bendahara"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
         {/* Pratinjau Mini Kop Surat */}
-        <div className="bg-white border border-slate-200 rounded-lg p-5">
-          <div className="text-xs font-semibold text-slate-700 mb-3">
+        <div className="bg-white border border-slate-200/90 rounded-lg p-5">
+          <div className="text-xs font-semibold text-slate-700 mb-3 flex items-center gap-1.5">
+            <Eye className="w-4 h-4 text-blue-700 shrink-0" />
             Pratinjau Kop Surat Lampiran
           </div>
           <div className="border border-slate-200 bg-white p-4 doc-font-times text-black">

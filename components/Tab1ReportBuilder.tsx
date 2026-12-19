@@ -1,26 +1,50 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  AlertCircle,
+  Calculator,
   Check,
+  ClipboardList,
+  Download,
+  Eye,
+  FilePlus2,
   FileText,
   History,
+  Image as ImageIcon,
+  Loader2,
+  Paperclip,
+  PenTool,
   Plus,
   Printer,
+  RefreshCw,
   RotateCcw,
   Save,
   Trash2,
+  Type,
+  Upload,
+  UserCheck,
+  Users,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
 import {
+  DEFAULT_SIGNATURE_CONFIG,
+  MAX_ATTACHMENTS_PER_REPORT,
   combineAccountCode,
   combineArkasCode,
+  compressAttachmentImage,
+  compressSignatureToDataUrl,
   computeLineItem,
+  findMatchingSameMonthArchive,
+  formatFileSize,
   formatRupiah,
   isUtilityAdminFeeActivity,
+  normalizeSignatureConfig,
+  readPdfAttachment,
   splitAccountCode,
+  stripFileExtension,
   terbilangIndonesia,
 } from '@/lib/formatters';
 import {
@@ -30,11 +54,14 @@ import {
   PrintFontOption,
   PrintPaperSize,
   PrintScope,
+  ReportAttachment,
   ReportLineItem,
+  SaveArchiveMode,
   SchoolProfile,
+  SignatureTransform,
   SpjReportDraft,
 } from '@/lib/types';
-import DocumentPreview from './DocumentPreview';
+import DocumentPreview, { SignatureRole } from './DocumentPreview';
 
 interface Tab1ReportBuilderProps {
   profile: SchoolProfile;
@@ -43,7 +70,10 @@ interface Tab1ReportBuilderProps {
   archives: ArchivedSpjReport[];
   draft: SpjReportDraft;
   onChangeDraft: (next: SpjReportDraft) => void;
-  onSaveArchive: () => Promise<void>;
+  onSaveArchive: (options?: {
+    mode?: SaveArchiveMode;
+    targetReportId?: string;
+  }) => Promise<void>;
   onLoadArchive: (report: ArchivedSpjReport) => void;
   onDeleteArchive: (reportId: string) => Promise<void>;
   onResetDraft: () => void;
@@ -51,6 +81,10 @@ interface Tab1ReportBuilderProps {
   isCloudConnected: boolean;
   paperSize: PrintPaperSize;
   onChangePaperSize: (next: PrintPaperSize) => void;
+  attachments: ReportAttachment[];
+  onChangeAttachments: (next: ReportAttachment[]) => void;
+  isLoadingAttachments?: boolean;
+  onSaveProfile?: (next: SchoolProfile) => Promise<void>;
 }
 
 export default function Tab1ReportBuilder({
@@ -68,11 +102,144 @@ export default function Tab1ReportBuilder({
   isCloudConnected,
   paperSize,
   onChangePaperSize,
+  attachments,
+  onChangeAttachments,
+  isLoadingAttachments = false,
+  onSaveProfile,
 }: Tab1ReportBuilderProps) {
   const [previewScale, setPreviewScale] = useState<number>(0.85);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
+  const [showSaveModal, setShowSaveModal] = useState(false);
+  const [saveMode, setSaveMode] = useState<SaveArchiveMode>('update');
   const [printScope, setPrintScope] = useState<PrintScope>('both');
+  const [includeAttachmentsInPrint, setIncludeAttachmentsInPrint] =
+    useState<boolean>(true);
+  const [isDraggingAttachment, setIsDraggingAttachment] = useState(false);
+  const [isProcessingAttachment, setIsProcessingAttachment] = useState(false);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [previewAttachment, setPreviewAttachment] =
+    useState<ReportAttachment | null>(null);
+  const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [showSignaturePanel, setShowSignaturePanel] = useState(false);
+  const [activeSignatureRole, setActiveSignatureRole] =
+    useState<SignatureRole>('principal');
+  const [signatureDrafts, setSignatureDrafts] = useState<
+    Partial<Record<SignatureRole, SignatureTransform>>
+  >({});
+  const [isSavingSignature, setIsSavingSignature] = useState(false);
+  const [signaturePanelError, setSignaturePanelError] = useState<string | null>(
+    null
+  );
+  const sigFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const effectivePrincipalSigConfig = normalizeSignatureConfig(
+    signatureDrafts.principal ?? profile.principalSignatureConfig
+  );
+  const effectiveTreasurerSigConfig = normalizeSignatureConfig(
+    signatureDrafts.treasurer ?? profile.treasurerSignatureConfig
+  );
+  const activeSigConfig =
+    activeSignatureRole === 'principal'
+      ? effectivePrincipalSigConfig
+      : effectiveTreasurerSigConfig;
+  const activeSigSrc =
+    activeSignatureRole === 'principal'
+      ? profile.principalSignatureDataUrl
+      : profile.treasurerSignatureDataUrl;
+  const hasUnsavedSigChanges =
+    signatureDrafts.principal !== undefined ||
+    signatureDrafts.treasurer !== undefined;
+
+  const handleUpdateSignatureConfig = (
+    role: SignatureRole,
+    next: SignatureTransform
+  ) => {
+    setSignatureDrafts((prev) => ({
+      ...prev,
+      [role]: normalizeSignatureConfig(next),
+    }));
+  };
+
+  const handleSaveSignatureConfigs = async () => {
+    if (!onSaveProfile) return;
+    setSignaturePanelError(null);
+    setIsSavingSignature(true);
+    try {
+      await onSaveProfile({
+        ...profile,
+        principalSignatureConfig: effectivePrincipalSigConfig,
+        treasurerSignatureConfig: effectiveTreasurerSigConfig,
+      });
+      setSignatureDrafts({});
+    } catch (err) {
+      setSignaturePanelError(
+        err instanceof Error ? err.message : 'Gagal menyimpan pengaturan TTD.'
+      );
+    } finally {
+      setIsSavingSignature(false);
+    }
+  };
+
+  const handleQuickSignatureUpload = async (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !onSaveProfile) return;
+    setSignaturePanelError(null);
+    setIsSavingSignature(true);
+    try {
+      const dataUrl = await compressSignatureToDataUrl(file, 360);
+      await onSaveProfile({
+        ...profile,
+        principalSignatureConfig: effectivePrincipalSigConfig,
+        treasurerSignatureConfig: effectiveTreasurerSigConfig,
+        ...(activeSignatureRole === 'principal'
+          ? { principalSignatureDataUrl: dataUrl }
+          : { treasurerSignatureDataUrl: dataUrl }),
+      });
+      setSignatureDrafts({});
+    } catch (err) {
+      setSignaturePanelError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memproses gambar tanda tangan.'
+      );
+    } finally {
+      setIsSavingSignature(false);
+    }
+  };
+
+  const handleQuickSignatureRemove = async () => {
+    if (!onSaveProfile) return;
+    setSignaturePanelError(null);
+    setIsSavingSignature(true);
+    try {
+      await onSaveProfile({
+        ...profile,
+        principalSignatureConfig: effectivePrincipalSigConfig,
+        treasurerSignatureConfig: effectiveTreasurerSigConfig,
+        ...(activeSignatureRole === 'principal'
+          ? { principalSignatureDataUrl: '' }
+          : { treasurerSignatureDataUrl: '' }),
+      });
+      setSignatureDrafts({});
+    } catch (err) {
+      setSignaturePanelError(
+        err instanceof Error ? err.message : 'Gagal menghapus tanda tangan.'
+      );
+    } finally {
+      setIsSavingSignature(false);
+    }
+  };
+
+  const imageAttachmentsCount = attachments.filter((a) =>
+    a.mimeType.startsWith('image/')
+  ).length;
+
+  const matchingSameMonthArchive = findMatchingSameMonthArchive(draft, archives);
 
   const isUtilityActivity = isUtilityAdminFeeActivity(draft);
   const hasExistingAdminFee = draft.items.some(
@@ -191,6 +358,25 @@ export default function Tab1ReportBuilder({
     setShowPrintModal(true);
   };
 
+  const handleClickSave = async () => {
+    if (matchingSameMonthArchive) {
+      setSaveMode('update');
+      setShowSaveModal(true);
+      return;
+    }
+    await onSaveArchive({ mode: 'new' });
+  };
+
+  const handleConfirmSave = async () => {
+    const selectedMode = saveMode;
+    const targetId = matchingSameMonthArchive?.id;
+    setShowSaveModal(false);
+    await onSaveArchive({
+      mode: selectedMode,
+      targetReportId: selectedMode === 'update' ? targetId : undefined,
+    });
+  };
+
   const handleConfirmPrint = () => {
     setShowPrintModal(false);
     window.requestAnimationFrame(() => {
@@ -200,17 +386,122 @@ export default function Tab1ReportBuilder({
     });
   };
 
+  const handleProcessAttachmentFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    setAttachmentError(null);
+
+    const remainingSlots = MAX_ATTACHMENTS_PER_REPORT - attachments.length;
+    if (remainingSlots <= 0) {
+      setAttachmentError(
+        `Maksimal ${MAX_ATTACHMENTS_PER_REPORT} berkas lampiran per laporan.`
+      );
+      if (attachmentInputRef.current) attachmentInputRef.current.value = '';
+      return;
+    }
+
+    const incomingFiles = Array.from(fileList).slice(0, remainingSlots);
+    const skippedForLimit = fileList.length - incomingFiles.length;
+
+    setIsProcessingAttachment(true);
+    const added: ReportAttachment[] = [];
+    const errors: string[] = [];
+
+    for (const file of incomingFiles) {
+      const lowerName = file.name.toLowerCase();
+      const isPdf =
+        file.type === 'application/pdf' || lowerName.endsWith('.pdf');
+      const isImage =
+        file.type === 'image/jpeg' ||
+        file.type === 'image/png' ||
+        file.type === 'image/webp' ||
+        /\.(jpe?g|png|webp)$/i.test(lowerName);
+
+      if (!isPdf && !isImage) {
+        errors.push(
+          `"${file.name}" tidak didukung. Gunakan foto JPG, PNG, WebP, atau PDF.`
+        );
+        continue;
+      }
+
+      try {
+        const attachmentId = `att-${Date.now()}-${Math.random()
+          .toString(36)
+          .slice(2, 7)}`;
+        if (isPdf) {
+          const result = await readPdfAttachment(file);
+          added.push({
+            id: attachmentId,
+            fileName: file.name.slice(0, 200),
+            caption: stripFileExtension(file.name).slice(0, 250),
+            mimeType: 'application/pdf',
+            sizeBytes: result.sizeBytes,
+            dataUrl: result.dataUrl,
+            uploadedAt: new Date().toISOString(),
+          });
+        } else {
+          const result = await compressAttachmentImage(file);
+          added.push({
+            id: attachmentId,
+            fileName: file.name.slice(0, 200),
+            caption: stripFileExtension(file.name).slice(0, 250),
+            mimeType: result.mimeType,
+            sizeBytes: result.sizeBytes,
+            dataUrl: result.dataUrl,
+            uploadedAt: new Date().toISOString(),
+          });
+        }
+      } catch (err) {
+        errors.push(
+          err instanceof Error
+            ? err.message
+            : `Gagal memproses "${file.name}".`
+        );
+      }
+    }
+
+    if (added.length > 0) {
+      onChangeAttachments([...attachments, ...added]);
+    }
+    if (skippedForLimit > 0) {
+      errors.push(
+        `${skippedForLimit} berkas tidak ditambahkan karena batas maksimal ${MAX_ATTACHMENTS_PER_REPORT} lampiran.`
+      );
+    }
+    if (errors.length > 0) {
+      setAttachmentError(errors[0]);
+    }
+
+    setIsProcessingAttachment(false);
+    if (attachmentInputRef.current) attachmentInputRef.current.value = '';
+  };
+
+  const handleUpdateAttachmentCaption = (attId: string, caption: string) => {
+    onChangeAttachments(
+      attachments.map((att) =>
+        att.id === attId ? { ...att, caption: caption.slice(0, 250) } : att
+      )
+    );
+  };
+
+  const handleRemoveAttachment = (attId: string) => {
+    onChangeAttachments(attachments.filter((att) => att.id !== attId));
+    if (previewAttachment?.id === attId) {
+      setPreviewAttachment(null);
+    }
+  };
+
   return (
     <>
       <div className="grid grid-cols-1 xl:grid-cols-[460px_minmax(0,1fr)] gap-6 items-start">
         {/* Kolom Kiri: Panel Input Laporan */}
-        <section className="no-print bg-white border border-slate-200 rounded-lg p-5 space-y-6">
+        <section className="no-print bg-white border border-slate-200/90 rounded-lg p-5 space-y-6">
           <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200">
             <div>
-              <h1 className="font-display text-lg font-semibold text-slate-900">
+              <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+                <FileText className="w-4 h-4 text-blue-700 shrink-0" />
                 Input Laporan SPJ BOSP
               </h1>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-1">
                 Pilih master kegiatan dan penerima untuk menyusun 2 dokumen siap cetak.
               </p>
             </div>
@@ -221,7 +512,7 @@ export default function Tab1ReportBuilder({
                 title="Lihat laporan yang pernah disimpan"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap"
               >
-                <History className="w-3.5 h-3.5" />
+                <History className="w-3.5 h-3.5 text-slate-500" />
                 Riwayat ({archives.length})
               </button>
               <button
@@ -230,7 +521,7 @@ export default function Tab1ReportBuilder({
                 title="Buat draft laporan baru"
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
                 Reset
               </button>
             </div>
@@ -238,6 +529,10 @@ export default function Tab1ReportBuilder({
 
           {/* Bagian A: Kegiatan ARKAS & Metadata Laporan */}
           <div className="space-y-4">
+            <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
+              <ClipboardList className="w-4 h-4 text-blue-700 shrink-0" />
+              Data Kegiatan &amp; Anggaran
+            </h2>
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1.5">
                 Pilih Kegiatan ARKAS (Master Data)
@@ -473,7 +768,8 @@ export default function Tab1ReportBuilder({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1.5">
+                <Type className="w-3.5 h-3.5 text-slate-500" />
                 Jenis Huruf Dokumen Cetak
               </label>
               <div className="inline-flex items-center p-1 bg-slate-100 rounded-md border border-slate-200">
@@ -506,10 +802,11 @@ export default function Tab1ReportBuilder({
           <div className="pt-4 border-t border-slate-200 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-sm font-semibold text-slate-900">
+                <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-blue-700 shrink-0" />
                   Daftar Penerima Transaksi
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 mt-0.5">
                   {draft.items.length} baris penerima · Total Bruto{' '}
                   <span className="font-mono tabular-nums font-medium text-slate-700">
                     {formatRupiah(totalGross)}
@@ -545,10 +842,11 @@ export default function Tab1ReportBuilder({
                 {computedItems.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="border border-slate-200 rounded-md p-3.5 bg-slate-50/60 space-y-3"
+                    className="border border-slate-200/90 rounded-md p-3.5 bg-slate-50/70 space-y-3"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-slate-700 tabular-nums">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 tabular-nums">
+                        <UserCheck className="w-3.5 h-3.5 text-blue-700" />
                         Penerima #{idx + 1}
                       </span>
                       <div className="flex items-center gap-3">
@@ -723,8 +1021,207 @@ export default function Tab1ReportBuilder({
             )}
           </div>
 
+          {/* Bagian C: Upload Lampiran Bukti Pendukung */}
+          <div className="pt-4 border-t border-slate-200 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
+                  <Paperclip className="w-4 h-4 text-blue-700 shrink-0" />
+                  Upload Lampiran Bukti
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  {attachments.length}/{MAX_ATTACHMENTS_PER_REPORT} berkas · Foto nota, transfer, daftar hadir, atau PDF ringkas.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={
+                  isProcessingAttachment ||
+                  attachments.length >= MAX_ATTACHMENTS_PER_REPORT
+                }
+                onClick={() => attachmentInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap shrink-0"
+              >
+                {isProcessingAttachment ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                Pilih File
+              </button>
+              <input
+                ref={attachmentInputRef}
+                type="file"
+                multiple
+                accept="image/jpeg,image/png,image/webp,application/pdf"
+                onChange={(e) => {
+                  void handleProcessAttachmentFiles(e.target.files);
+                }}
+                className="hidden"
+              />
+            </div>
+
+            {/* Area Drag & Drop Upload */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingAttachment(true);
+              }}
+              onDragLeave={() => setIsDraggingAttachment(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDraggingAttachment(false);
+                void handleProcessAttachmentFiles(e.dataTransfer.files);
+              }}
+              onClick={() => {
+                if (
+                  !isProcessingAttachment &&
+                  attachments.length < MAX_ATTACHMENTS_PER_REPORT
+                ) {
+                  attachmentInputRef.current?.click();
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  attachmentInputRef.current?.click();
+                }
+              }}
+              className={`border border-dashed rounded-md px-4 py-4 text-center cursor-pointer transition-colors ${
+                isDraggingAttachment
+                  ? 'border-blue-600 bg-blue-50/70'
+                  : 'border-slate-300 bg-slate-50/60 hover:border-blue-400 hover:bg-blue-50/30'
+              }`}
+            >
+              {isProcessingAttachment ? (
+                <div className="flex items-center justify-center gap-2 text-xs text-blue-700 font-medium">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Memproses &amp; mengompresi berkas lampiran...</span>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <Upload className="w-5 h-5 text-slate-400 mx-auto" />
+                  <div className="text-xs font-medium text-slate-700">
+                    Klik atau tarik berkas lampiran ke sini
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    JPG, PNG, WebP (dikompresi otomatis) · PDF maks. 350 KB
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {attachmentError && (
+              <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{attachmentError}</span>
+              </div>
+            )}
+
+            {isLoadingAttachments ? (
+              <div className="flex items-center gap-2 text-xs text-slate-500 py-2">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-700" />
+                <span>Memuat lampiran tersimpan dari Cloud...</span>
+              </div>
+            ) : attachments.length > 0 ? (
+              <div className="space-y-2.5">
+                {attachments.map((att) => {
+                  const isPdf = att.mimeType === 'application/pdf';
+                  return (
+                    <div
+                      key={att.id}
+                      className="flex items-start gap-3 p-2.5 bg-slate-50/80 border border-slate-200/90 rounded-md"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreviewAttachment(att)}
+                        title="Lihat lampiran"
+                        className="w-12 h-12 rounded border border-slate-200 bg-white flex items-center justify-center overflow-hidden shrink-0 hover:border-blue-400 transition-colors"
+                      >
+                        {isPdf ? (
+                          <FileText className="w-5 h-5 text-red-600" />
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={att.dataUrl}
+                            alt={att.caption || att.fileName}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        )}
+                      </button>
+
+                      <div className="flex-1 min-w-0 space-y-1">
+                        <input
+                          type="text"
+                          value={att.caption}
+                          onChange={(e) =>
+                            handleUpdateAttachmentCaption(att.id, e.target.value)
+                          }
+                          placeholder="Judul / keterangan lampiran..."
+                          className="w-full px-2 py-1 text-xs font-medium bg-white border border-slate-200 rounded text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        />
+                        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
+                          {isPdf ? (
+                            <FileText className="w-3 h-3 text-red-500 shrink-0" />
+                          ) : (
+                            <ImageIcon className="w-3 h-3 text-blue-600 shrink-0" />
+                          )}
+                          <span className="truncate">{att.fileName}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums shrink-0">
+                            {formatFileSize(att.sizeBytes)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewAttachment(att)}
+                          aria-label={`Lihat ${att.fileName}`}
+                          title="Lihat lampiran"
+                          className="p-1.5 text-slate-500 hover:text-blue-700 hover:bg-blue-50 rounded transition-colors"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <a
+                          href={att.dataUrl}
+                          download={att.fileName}
+                          aria-label={`Unduh ${att.fileName}`}
+                          title="Unduh berkas"
+                          className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 rounded transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveAttachment(att.id)}
+                          aria-label={`Hapus ${att.fileName}`}
+                          title="Hapus lampiran"
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+                <p className="text-[11px] text-slate-500">
+                  Lampiran tersimpan bersama laporan saat Anda menekan tombol &ldquo;Simpan Laporan&rdquo;.
+                </p>
+              </div>
+            ) : null}
+          </div>
+
           {/* Ringkasan Kalkulasi Otomatis & Terbilang */}
           <div className="pt-4 border-t border-slate-200 space-y-2.5 text-sm">
+            <h2 className="font-display text-xs font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
+              <Calculator className="w-3.5 h-3.5 text-blue-700" />
+              Ringkasan Kalkulasi Otomatis
+            </h2>
             <div className="flex items-center justify-between text-slate-600">
               <span>Jumlah Bruto</span>
               <span className="font-mono tabular-nums font-medium text-slate-900">
@@ -766,15 +1263,17 @@ export default function Tab1ReportBuilder({
             <button
               type="button"
               disabled={isSavingArchive || draft.items.length === 0}
-              onClick={onSaveArchive}
+              onClick={handleClickSave}
               className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
             >
               <Save className="w-4 h-4" />
               {isSavingArchive
                 ? 'Menyimpan...'
-                : isCloudConnected
-                  ? 'Simpan Laporan ke Cloud'
-                  : 'Simpan Laporan'}
+                : matchingSameMonthArchive
+                  ? 'Simpan / Perbarui Laporan'
+                  : isCloudConnected
+                    ? 'Simpan Laporan ke Cloud'
+                    : 'Simpan Laporan'}
             </button>
             <button
               type="button"
@@ -790,8 +1289,9 @@ export default function Tab1ReportBuilder({
         {/* Kolom Kanan: Pratinjau 2 Dokumen */}
         <section className="min-w-0">
           {/* Toolbar Pratinjau (disembunyikan saat cetak) */}
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-3 px-4 py-2.5 bg-white border border-slate-200 rounded-lg">
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-3 px-4 py-2.5 bg-white border border-slate-200/90 rounded-lg">
             <div className="flex items-center gap-2 text-xs text-slate-600">
+              <Eye className="w-4 h-4 text-blue-700 shrink-0" />
               <span className="font-semibold text-slate-900">
                 Pratinjau Kertas{' '}
                 {paperSize === 'f4' ? 'F4 (215×330 mm)' : 'A4 (210×297 mm)'}
@@ -859,6 +1359,18 @@ export default function Tab1ReportBuilder({
               </div>
               <button
                 type="button"
+                onClick={() => setShowSignaturePanel((open) => !open)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                  showSignaturePanel
+                    ? 'text-blue-700 bg-blue-50 border-blue-300'
+                    : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <PenTool className="w-3.5 h-3.5" />
+                Atur TTD
+              </button>
+              <button
+                type="button"
                 onClick={handleOpenPrintOptions}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
               >
@@ -868,6 +1380,239 @@ export default function Tab1ReportBuilder({
             </div>
           </div>
 
+          {/* Panel Pengaturan Tanda Tangan Langsung di Pratinjau */}
+          {showSignaturePanel && (
+            <div className="no-print mb-3 bg-white border border-blue-200 rounded-lg p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                    <PenTool className="w-4 h-4 text-blue-700 shrink-0" />
+                    Atur Tanda Tangan di Pratinjau
+                  </div>
+                  <div className="inline-flex items-center p-1 bg-slate-100 rounded-md border border-slate-200">
+                    {(
+                      [
+                        { role: 'principal', label: 'Kepala Sekolah' },
+                        { role: 'treasurer', label: 'Bendahara BOSP' },
+                      ] as { role: SignatureRole; label: string }[]
+                    ).map((item) => (
+                      <button
+                        key={item.role}
+                        type="button"
+                        onClick={() => setActiveSignatureRole(item.role)}
+                        className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                          activeSignatureRole === item.role
+                            ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSignaturePanel(false)}
+                  aria-label="Tutup panel atur TTD"
+                  className="p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {signaturePanelError && (
+                <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{signaturePanelError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs bg-slate-50 border border-slate-200 rounded-md px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="inline-flex items-center gap-2 font-medium text-slate-800 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={activeSigConfig.visible}
+                      onChange={(e) =>
+                        handleUpdateSignatureConfig(activeSignatureRole, {
+                          ...activeSigConfig,
+                          visible: e.target.checked,
+                        })
+                      }
+                      className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                    />
+                    Tampilkan TTD{' '}
+                    {activeSignatureRole === 'principal'
+                      ? 'Kepala Sekolah'
+                      : 'Bendahara'}
+                  </label>
+                  <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="text-[11px] text-slate-500">
+                    {activeSigSrc
+                      ? 'Anda juga dapat langsung menggeser (drag) gambar TTD pada kertas pratinjau.'
+                      : 'Belum ada gambar TTD. Klik Upload TTD untuk menambahkan.'}
+                  </span>
+                </div>
+
+                {onSaveProfile && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isSavingSignature}
+                      onClick={() => sigFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 disabled:opacity-50 transition-colors whitespace-nowrap"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      {activeSigSrc ? 'Ganti TTD' : 'Upload TTD'}
+                    </button>
+                    <input
+                      ref={sigFileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleQuickSignatureUpload}
+                      className="sr-only"
+                    />
+                    {activeSigSrc && (
+                      <button
+                        type="button"
+                        disabled={isSavingSignature}
+                        onClick={handleQuickSignatureRemove}
+                        aria-label="Hapus tanda tangan terpilih"
+                        title="Hapus tanda tangan"
+                        className="p-1.5 text-slate-500 hover:text-red-600 hover:bg-red-50 rounded-md transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-slate-700 font-medium">
+                    <span>Ukuran TTD</span>
+                    <span className="font-mono tabular-nums text-blue-700">
+                      {Math.round(activeSigConfig.scale * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.4}
+                    max={2.5}
+                    step={0.05}
+                    value={activeSigConfig.scale}
+                    onChange={(e) =>
+                      handleUpdateSignatureConfig(activeSignatureRole, {
+                        ...activeSigConfig,
+                        scale: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-blue-700 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-slate-700 font-medium">
+                    <span>Geser Kiri / Kanan</span>
+                    <span className="font-mono tabular-nums text-slate-600">
+                      {activeSigConfig.offsetX > 0
+                        ? `+${activeSigConfig.offsetX}px`
+                        : `${activeSigConfig.offsetX}px`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-100}
+                    max={100}
+                    step={1}
+                    value={activeSigConfig.offsetX}
+                    onChange={(e) =>
+                      handleUpdateSignatureConfig(activeSignatureRole, {
+                        ...activeSigConfig,
+                        offsetX: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-blue-700 cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-slate-700 font-medium">
+                    <span>Geser Atas / Bawah</span>
+                    <span className="font-mono tabular-nums text-slate-600">
+                      {activeSigConfig.offsetY > 0
+                        ? `+${activeSigConfig.offsetY}px`
+                        : `${activeSigConfig.offsetY}px`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-80}
+                    max={80}
+                    step={1}
+                    value={activeSigConfig.offsetY}
+                    onChange={(e) =>
+                      handleUpdateSignatureConfig(activeSignatureRole, {
+                        ...activeSigConfig,
+                        offsetY: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-blue-700 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdateSignatureConfig(activeSignatureRole, {
+                      ...DEFAULT_SIGNATURE_CONFIG,
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded-md hover:bg-slate-200/70 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Posisi{' '}
+                  {activeSignatureRole === 'principal' ? 'Kepsek' : 'Bendahara'}
+                </button>
+
+                <div className="flex items-center gap-2">
+                  {hasUnsavedSigChanges && (
+                    <button
+                      type="button"
+                      onClick={() => setSignatureDrafts({})}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                    >
+                      Batal
+                    </button>
+                  )}
+                  {onSaveProfile && (
+                    <button
+                      type="button"
+                      disabled={isSavingSignature || !hasUnsavedSigChanges}
+                      onClick={handleSaveSignatureConfigs}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
+                    >
+                      {isSavingSignature ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      {hasUnsavedSigChanges
+                        ? 'Simpan Posisi TTD'
+                        : 'TTD Tersimpan'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Kanvas Kertas Pratinjau */}
           <div className="bg-slate-200/80 border border-slate-300 rounded-lg p-4 sm:p-6 overflow-x-auto print:bg-transparent print:border-none print:p-0 print:overflow-visible">
             <DocumentPreview
@@ -876,6 +1621,14 @@ export default function Tab1ReportBuilder({
               previewScale={previewScale}
               printScope={printScope}
               paperSize={paperSize}
+              attachments={attachments}
+              includeAttachmentsInPrint={includeAttachmentsInPrint}
+              principalSignatureConfig={effectivePrincipalSigConfig}
+              treasurerSignatureConfig={effectiveTreasurerSigConfig}
+              signatureEditMode={showSignaturePanel}
+              activeSignatureRole={activeSignatureRole}
+              onSelectSignatureRole={setActiveSignatureRole}
+              onUpdateSignatureConfig={handleUpdateSignatureConfig}
             />
           </div>
         </section>
@@ -887,7 +1640,8 @@ export default function Tab1ReportBuilder({
           <div className="bg-white border border-slate-200 rounded-lg max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden shadow-xl">
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-base font-semibold text-slate-900">
+                <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+                  <History className="w-4 h-4 text-blue-700" />
                   Riwayat Laporan Tersimpan
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
@@ -938,8 +1692,9 @@ export default function Tab1ReportBuilder({
                           onLoadArchive(rep);
                           setShowHistoryModal(false);
                         }}
-                        className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors whitespace-nowrap"
                       >
+                        <Eye className="w-3.5 h-3.5" />
                         Muat ke Pratinjau
                       </button>
                       <button
@@ -971,8 +1726,9 @@ export default function Tab1ReportBuilder({
               <div>
                 <h2
                   id="print-choice-title"
-                  className="font-display text-base font-semibold text-slate-900"
+                  className="font-display text-base font-semibold text-slate-900 flex items-center gap-2"
                 >
+                  <Printer className="w-4 h-4 text-blue-700" />
                   Pengaturan Cetak Dokumen
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1115,6 +1871,27 @@ export default function Tab1ReportBuilder({
                   );
                 })}
               </div>
+
+              {imageAttachmentsCount > 0 && (
+                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 bg-slate-50/80 cursor-pointer hover:bg-slate-50 transition-colors">
+                  <input
+                    type="checkbox"
+                    checked={includeAttachmentsInPrint}
+                    onChange={(e) =>
+                      setIncludeAttachmentsInPrint(e.target.checked)
+                    }
+                    className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                  />
+                  <div className="text-xs">
+                    <div className="font-semibold text-slate-900">
+                      Sertakan Lampiran Bukti Gambar ({imageAttachmentsCount} halaman)
+                    </div>
+                    <div className="text-slate-500 mt-0.5">
+                      Menambahkan setiap foto bukti yang diunggah di halaman berikutnya.
+                    </div>
+                  </div>
+                </label>
+              )}
             </div>
 
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
@@ -1133,6 +1910,231 @@ export default function Tab1ReportBuilder({
                 <Printer className="w-3.5 h-3.5" />
                 Cetak Sekarang
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Opsi Penyimpanan (Perbarui Kegiatan Bulan Sama vs Simpan Baru) */}
+      {showSaveModal && matchingSameMonthArchive && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="save-choice-title"
+          className="no-print fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full overflow-hidden shadow-xl">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div>
+                <h2
+                  id="save-choice-title"
+                  className="font-display text-base font-semibold text-slate-900 flex items-center gap-2"
+                >
+                  <Save className="w-4 h-4 text-blue-700" />
+                  Opsi Simpan Laporan Kegiatan
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Kegiatan ini sudah tercatat di Riwayat untuk bulan yang sama.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowSaveModal(false)}
+                aria-label="Tutup opsi simpan"
+                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-md p-3 text-xs space-y-1">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Data Sebelumnya di Bulan yang Sama
+                </div>
+                <div className="font-semibold text-slate-900">
+                  {matchingSameMonthArchive.activityCode
+                    ? `${matchingSameMonthArchive.activityCode} - ${matchingSameMonthArchive.activityName}`
+                    : matchingSameMonthArchive.arkasCode}
+                </div>
+                <div className="text-slate-600 flex flex-wrap items-center gap-1.5">
+                  <span>{matchingSameMonthArchive.periodStage}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums font-semibold text-slate-800">
+                    {formatRupiah(matchingSameMonthArchive.totalNet)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="space-y-2.5">
+                {(
+                  [
+                    {
+                      value: 'update',
+                      title: 'Perbarui Kegiatan Sebelumnya',
+                      description:
+                        'Otomatis menimpa data kegiatan sebelumnya pada bulan yang sama agar riwayat tidak menumpuk.',
+                      icon: RefreshCw,
+                    },
+                    {
+                      value: 'new',
+                      title: 'Simpan Sebagai Baru',
+                      description:
+                        'Menyimpan sebagai entri arsip baru yang terpisah di Riwayat tanpa menimpa data lama.',
+                      icon: FilePlus2,
+                    },
+                  ] as {
+                    value: SaveArchiveMode;
+                    title: string;
+                    description: string;
+                    icon: React.ComponentType<{ className?: string }>;
+                  }[]
+                ).map((opt) => {
+                  const selected = saveMode === opt.value;
+                  const Icon = opt.icon;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setSaveMode(opt.value)}
+                      className={`w-full text-left p-3.5 rounded-lg border transition-colors flex items-start justify-between gap-3 ${
+                        selected
+                          ? 'border-blue-600 bg-blue-50/70'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5">
+                        <Icon
+                          className={`w-4 h-4 mt-0.5 shrink-0 ${
+                            selected ? 'text-blue-700' : 'text-slate-400'
+                          }`}
+                        />
+                        <div>
+                          <div
+                            className={`text-sm font-semibold ${
+                              selected ? 'text-blue-900' : 'text-slate-900'
+                            }`}
+                          >
+                            {opt.title}
+                          </div>
+                          <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                            {opt.description}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                          selected
+                            ? 'bg-blue-700 border-blue-700 text-white'
+                            : 'border-slate-300 bg-white'
+                        }`}
+                      >
+                        {selected && <Check className="w-3 h-3" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowSaveModal(false)}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isSavingArchive}
+                onClick={handleConfirmSave}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saveMode === 'update' ? 'Perbarui Kegiatan' : 'Simpan Baru'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal Pratinjau Berkas Lampiran */}
+      {previewAttachment && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="preview-attachment-title"
+          className="no-print fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-slate-200 rounded-lg max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-xl">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2
+                  id="preview-attachment-title"
+                  className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2 truncate"
+                >
+                  <Paperclip className="w-4 h-4 text-blue-700 shrink-0" />
+                  <span className="truncate">
+                    {previewAttachment.caption || previewAttachment.fileName}
+                  </span>
+                </h2>
+                <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-1.5">
+                  <span className="truncate">{previewAttachment.fileName}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="tabular-nums">
+                    {formatFileSize(previewAttachment.sizeBytes)}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewAttachment.dataUrl}
+                  download={previewAttachment.fileName}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Unduh
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewAttachment(null)}
+                  aria-label="Tutup pratinjau lampiran"
+                  className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto bg-slate-100 p-4 flex items-center justify-center">
+              {previewAttachment.mimeType === 'application/pdf' ? (
+                <object
+                  data={previewAttachment.dataUrl}
+                  type="application/pdf"
+                  className="w-full h-[70vh] rounded border border-slate-300 bg-white"
+                >
+                  <div className="p-8 text-center text-xs text-slate-600 space-y-3 bg-white rounded">
+                    <p>
+                      Pratinjau PDF tidak didukung langsung di browser ini. Silakan unduh berkas untuk membukanya.
+                    </p>
+                    <a
+                      href={previewAttachment.dataUrl}
+                      download={previewAttachment.fileName}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      Unduh {previewAttachment.fileName}
+                    </a>
+                  </div>
+                </object>
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={previewAttachment.dataUrl}
+                  alt={previewAttachment.caption || previewAttachment.fileName}
+                  referrerPolicy="no-referrer"
+                  className="max-w-full max-h-[75vh] object-contain rounded border border-slate-200 bg-white shadow-xs"
+                />
+              )}
             </div>
           </div>
         </div>

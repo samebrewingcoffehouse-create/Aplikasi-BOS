@@ -16,6 +16,9 @@ import {
   Trash2,
   User,
   UserCheck,
+  UserCog,
+  UserPlus,
+  Users,
 } from 'lucide-react';
 import { createSecondaryAuthUser } from '@/lib/firebase';
 import {
@@ -159,26 +162,38 @@ export default function Tab5UserManagement({
     <div className="space-y-6">
       {/* Ringkasan Statistik Pengguna */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3.5">
-          <div className="text-xs text-slate-500">Total Akun Terdaftar</div>
+        <div className="bg-white border border-slate-200/90 rounded-lg px-4 py-3.5">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Total Akun Terdaftar</span>
+            <Users className="w-4 h-4 text-slate-400" />
+          </div>
           <div className="font-mono tabular-nums text-2xl font-bold text-slate-900 mt-1">
             {users.length}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3.5">
-          <div className="text-xs text-slate-500">Menunggu Persetujuan</div>
+        <div className="bg-white border border-slate-200/90 rounded-lg px-4 py-3.5">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Menunggu Persetujuan</span>
+            <Clock className="w-4 h-4 text-amber-600" />
+          </div>
           <div className="font-mono tabular-nums text-2xl font-bold text-amber-700 mt-1">
             {pendingCount}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3.5">
-          <div className="text-xs text-slate-500">Akun Aktif</div>
+        <div className="bg-white border border-slate-200/90 rounded-lg px-4 py-3.5">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Akun Aktif</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
           <div className="font-mono tabular-nums text-2xl font-bold text-emerald-700 mt-1">
             {activeCount}
           </div>
         </div>
-        <div className="bg-white border border-slate-200 rounded-lg px-4 py-3.5">
-          <div className="text-xs text-slate-500">Akun Nonaktif</div>
+        <div className="bg-white border border-slate-200/90 rounded-lg px-4 py-3.5">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Akun Nonaktif</span>
+            <ShieldOff className="w-4 h-4 text-slate-400" />
+          </div>
           <div className="font-mono tabular-nums text-2xl font-bold text-slate-600 mt-1">
             {disabledCount}
           </div>
@@ -187,9 +202,10 @@ export default function Tab5UserManagement({
 
       <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-6 items-start">
         {/* Form Tambah Pengguna Langsung oleh Admin */}
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
+        <section className="bg-white border border-slate-200/90 rounded-lg p-5">
           <div className="pb-4 border-b border-slate-200 mb-4">
-            <h1 className="font-display text-base font-semibold text-slate-900">
+            <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+              <UserPlus className="w-4 h-4 text-blue-700 shrink-0" />
               Tambah Akun Pengguna
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -289,11 +305,12 @@ export default function Tab5UserManagement({
         </section>
 
         {/* Tabel Daftar Pengguna & Persetujuan */}
-        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden">
           <div className="p-4 border-b border-slate-200 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="font-display text-base font-semibold text-slate-900">
+                <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+                  <UserCog className="w-4 h-4 text-blue-700 shrink-0" />
                   Manajemen User &amp; Persetujuan Akses
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -326,25 +343,33 @@ export default function Tab5UserManagement({
             <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md w-fit border border-slate-200">
               {(
                 [
-                  { id: 'all', label: 'Semua' },
-                  { id: 'pending', label: 'Menunggu' },
-                  { id: 'active', label: 'Aktif' },
-                  { id: 'disabled', label: 'Nonaktif' },
-                ] as { id: StatusFilter; label: string }[]
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setStatusFilter(tab.id)}
-                  className={`px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                    statusFilter === tab.id
-                      ? 'bg-white text-blue-700 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+                  { id: 'all', label: 'Semua', icon: Users },
+                  { id: 'pending', label: 'Menunggu', icon: Clock },
+                  { id: 'active', label: 'Aktif', icon: CheckCircle2 },
+                  { id: 'disabled', label: 'Nonaktif', icon: ShieldOff },
+                ] as {
+                  id: StatusFilter;
+                  label: string;
+                  icon: React.ComponentType<{ className?: string }>;
+                }[]
+              ).map((tab) => {
+                const TabIcon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                      statusFilter === tab.id
+                        ? 'bg-white text-blue-700 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <TabIcon className="w-3.5 h-3.5" />
+                    {tab.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -488,6 +513,7 @@ export default function Tab5UserManagement({
                                   }
                                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded hover:bg-amber-100 disabled:opacity-50"
                                 >
+                                  <ShieldOff className="w-3.5 h-3.5" />
                                   Nonaktifkan
                                 </button>
                               )}

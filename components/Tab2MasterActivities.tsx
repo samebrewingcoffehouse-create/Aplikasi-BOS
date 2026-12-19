@@ -6,8 +6,11 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  FolderKanban,
+  FolderPlus,
   Pencil,
   Plus,
+  Save,
   Search,
   Trash2,
   Upload,
@@ -301,10 +304,15 @@ export default function Tab2MasterActivities({
       {/* Kolom Kiri: Form Tambah Satuan, Form Upload, dan Form Download */}
       <div className="space-y-5">
         {/* 1. Form CRUD Kegiatan ARKAS */}
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
+        <section className="bg-white border border-slate-200/90 rounded-lg p-5">
           <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 mb-4">
             <div>
-              <h1 className="font-display text-base font-semibold text-slate-900">
+              <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+                {editingId ? (
+                  <Pencil className="w-4 h-4 text-blue-700 shrink-0" />
+                ) : (
+                  <FolderPlus className="w-4 h-4 text-blue-700 shrink-0" />
+                )}
                 {editingId ? 'Ubah Master Kegiatan' : 'Tambah Kegiatan ARKAS'}
               </h1>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -404,7 +412,11 @@ export default function Tab2MasterActivities({
                 disabled={isSaving}
                 className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors whitespace-nowrap"
               >
-                <Plus className="w-4 h-4" />
+                {editingId ? (
+                  <Save className="w-4 h-4" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
                 {isSaving
                   ? 'Menyimpan...'
                   : editingId
@@ -637,10 +649,11 @@ export default function Tab2MasterActivities({
       </div>
 
       {/* Tabel Master Kegiatan ARKAS */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="font-display text-base font-semibold text-slate-900">
+            <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+              <FolderKanban className="w-4 h-4 text-blue-700 shrink-0" />
               Daftar Master Kegiatan ARKAS
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">

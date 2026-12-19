@@ -1,6 +1,7 @@
 export type PrintFontOption = 'times' | 'arial';
 export type PrintScope = 'both' | 'kwitansi' | 'lampiran';
 export type PrintPaperSize = 'a4' | 'f4';
+export type SaveArchiveMode = 'update' | 'new';
 
 export type UserRole = 'admin' | 'operator';
 export type UserStatus = 'pending' | 'active' | 'disabled';
@@ -13,6 +14,13 @@ export interface UserAccount {
   status: UserStatus;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface SignatureTransform {
+  visible: boolean;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
 }
 
 export interface SchoolProfile {
@@ -30,6 +38,10 @@ export interface SchoolProfile {
   letterheadSize3: number;
   logoLeftDataUrl: string;
   logoRightDataUrl: string;
+  principalSignatureDataUrl?: string;
+  treasurerSignatureDataUrl?: string;
+  principalSignatureConfig?: SignatureTransform;
+  treasurerSignatureConfig?: SignatureTransform;
   updatedAt?: string;
 }
 
@@ -93,12 +105,29 @@ export interface SpjReportDraft {
   items: ReportLineItem[];
 }
 
+export type ReportAttachmentMimeType =
+  | 'image/jpeg'
+  | 'image/png'
+  | 'image/webp'
+  | 'application/pdf';
+
+export interface ReportAttachment {
+  id: string;
+  fileName: string;
+  caption: string;
+  mimeType: ReportAttachmentMimeType;
+  sizeBytes: number;
+  dataUrl: string;
+  uploadedAt: string;
+}
+
 export interface ArchivedSpjReport extends SpjReportDraft {
   totalGross: number;
   totalPph21: number;
   totalNet: number;
   terbilangText: string;
   savedAt: string;
+  attachmentCount?: number;
 }
 
 export interface AppBackupPayload {
@@ -110,4 +139,10 @@ export interface AppBackupPayload {
   archives: ArchivedSpjReport[];
 }
 
-export type ActiveTab = 'report' | 'activities' | 'recipients' | 'profile' | 'users';
+export type ActiveTab =
+  | 'dashboard'
+  | 'report'
+  | 'activities'
+  | 'recipients'
+  | 'profile'
+  | 'users';

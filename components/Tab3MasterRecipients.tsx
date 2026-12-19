@@ -6,11 +6,15 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
+  Filter,
   Pencil,
   Plus,
+  Save,
   Search,
   Trash2,
   Upload,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -299,10 +303,15 @@ export default function Tab3MasterRecipients({
       {/* Kolom Kiri: Form Tambah Satuan, Form Upload, dan Form Download */}
       <div className="space-y-5">
         {/* 1. Form CRUD Master Penerima */}
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
+        <section className="bg-white border border-slate-200/90 rounded-lg p-5">
           <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 mb-4">
             <div>
-              <h1 className="font-display text-base font-semibold text-slate-900">
+              <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+                {editingId ? (
+                  <Pencil className="w-4 h-4 text-blue-700 shrink-0" />
+                ) : (
+                  <UserPlus className="w-4 h-4 text-blue-700 shrink-0" />
+                )}
                 {editingId ? 'Ubah Data Penerima' : 'Tambah Master Penerima'}
               </h1>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -388,7 +397,11 @@ export default function Tab3MasterRecipients({
                 disabled={isSaving}
                 className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors whitespace-nowrap"
               >
-                <Plus className="w-4 h-4" />
+                {editingId ? (
+                  <Save className="w-4 h-4" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
                 {isSaving
                   ? 'Menyimpan...'
                   : editingId
@@ -643,11 +656,12 @@ export default function Tab3MasterRecipients({
       </div>
 
       {/* Tabel Master Penerima */}
-      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+      <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden">
         <div className="p-4 border-b border-slate-200 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="font-display text-base font-semibold text-slate-900">
+              <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+                <Users className="w-4 h-4 text-blue-700 shrink-0" />
                 Daftar Master Penerima (Guru / Instruktur)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
@@ -667,6 +681,7 @@ export default function Tab3MasterRecipients({
           </div>
 
           <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md w-fit border border-slate-200">
+            <Filter className="w-3.5 h-3.5 text-slate-400 mx-1.5 shrink-0" />
             {['Semua', ...ROLE_OPTIONS].map((role) => (
               <button
                 key={role}

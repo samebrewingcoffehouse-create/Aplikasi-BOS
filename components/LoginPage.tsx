@@ -13,10 +13,13 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   KeyRound,
   Lock,
+  LogIn,
   Mail,
   User,
+  UserPlus,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
 
@@ -119,8 +122,9 @@ export default function LoginPage({ onAuthCompleted }: LoginPageProps) {
       {/* Kolom Kiri: Panel Info Kedinasan */}
       <aside className="bg-[#0F172A] text-white px-8 py-12 sm:px-14 lg:px-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800">
         <div>
-          <div className="text-sm font-display font-semibold text-blue-300 tracking-wide">
-            Sistem Laporan SPJ &amp; Kwitansi BOSP
+          <div className="inline-flex items-center gap-2.5 text-sm font-display font-semibold text-blue-300 tracking-wide">
+            <FileSpreadsheet className="w-4 h-4 text-blue-400 shrink-0" />
+            <span>Sistem Laporan SPJ &amp; Kwitansi BOSP</span>
           </div>
 
           <div className="mt-10 max-w-lg space-y-5">
@@ -190,23 +194,25 @@ export default function LoginPage({ onAuthCompleted }: LoginPageProps) {
               <button
                 type="button"
                 onClick={() => switchMode('login')}
-                className={`py-2 text-xs font-semibold rounded transition-colors ${
+                className={`py-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded transition-colors ${
                   mode === 'login'
                     ? 'bg-white text-blue-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
+                <LogIn className="w-3.5 h-3.5" />
                 Masuk
               </button>
               <button
                 type="button"
                 onClick={() => switchMode('register')}
-                className={`py-2 text-xs font-semibold rounded transition-colors ${
+                className={`py-2 inline-flex items-center justify-center gap-1.5 text-xs font-semibold rounded transition-colors ${
                   mode === 'register'
                     ? 'bg-white text-blue-700 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
+                <UserPlus className="w-3.5 h-3.5" />
                 Daftar Akun
               </button>
             </div>
@@ -321,7 +327,13 @@ export default function LoginPage({ onAuthCompleted }: LoginPageProps) {
               disabled={isSubmitting}
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors"
             >
-              {mode === 'reset' && <KeyRound className="w-4 h-4" />}
+              {mode === 'login' ? (
+                <LogIn className="w-4 h-4" />
+              ) : mode === 'register' ? (
+                <UserPlus className="w-4 h-4" />
+              ) : (
+                <KeyRound className="w-4 h-4" />
+              )}
               {isSubmitting
                 ? 'Memproses...'
                 : mode === 'login'
