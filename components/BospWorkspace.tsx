@@ -1,22 +1,50 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { User, onAuthStateChanged, signOut } from 'firebase/auth';
 import { MotionConfig, motion } from 'motion/react';
 import {
   AlertCircle,
   Building2,
   CheckCircle2,
+  Clock,
   Cloud,
   FileSpreadsheet,
   FolderKanban,
+  IdCard,
   LayoutDashboard,
   Loader2,
   LogOut,
-  UserCheck,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   UserCog,
   Users,
+  X,
 } from 'lucide-react';
+import {
+  AUTO_LOGOUT_HOUR_OPTIONS,
+  AutoLogoutHours,
+  DEFAULT_AUTO_LOGOUT_HOURS,
+  INACTIVITY_WARNING_MS,
+  STORAGE_KEY_LAST_ACTIVITY,
+  STORAGE_KEY_LOGOUT_SIGNAL,
+  STORAGE_KEY_TIMEOUT_HOURS,
+  broadcastLogoutSignal,
+  clearLastActivityAt,
+  formatNipDisplay,
+  getStoredAutoLogoutHours,
+  isValidAutoLogoutHours,
+  readLastActivityAt,
+  setStoredAutoLogoutHours,
+  writeLastActivityAt,
+} from '@/lib/auth-constants';
 import {
   DEFAULT_ACTIVITIES,
   DEFAULT_RECIPIENTS,
@@ -42,6 +70,7 @@ import {
   computeLineItem,
   findMatchingSameMonthArchive,
   isUtilityAdminFeeActivity,
+  normalizeKwitansiConfig,
   splitAccountCode,
   terbilangIndonesia,
 } from '@/lib/formatters';
@@ -55,13 +84,16 @@ import {
   ReportLineItem,
   SaveArchiveMode,
   SchoolProfile,
+  SessionLogoutNotice,
   SpjReportDraft,
   UserAccount,
 } from '@/lib/types';
 import AccountStatusGate from './AccountStatusGate';
 import DocumentPreview from './DocumentPreview';
 import ErrorBoundary from './ErrorBoundary';
+import InactivityWarningModal from './InactivityWarningModal';
 import LoginPage from './LoginPage';
+import NipLoginGate from './NipLoginGate';
 import TabDashboard from './TabDashboard';
 import Tab1ReportBuilder from './Tab1ReportBuilder';
 import Tab2MasterActivities from './Tab2MasterActivities';
@@ -69,15 +101,57 @@ import Tab3MasterRecipients from './Tab3MasterRecipients';
 import Tab4SchoolProfile from './Tab4SchoolProfile';
 import Tab5UserManagement from './Tab5UserManagement';
 
+const timeoutListeners = new Set<() => void>();
+
+function subscribeAutoLogoutHours(callback: () => void) {
+  timeoutListeners.add(callback);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY_TIMEOUT_HOURS) {
+      callback();
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    timeoutListeners.delete(callback);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+function emitAutoLogoutHoursChange() {
+  timeoutListeners.forEach((cb) => cb());
+}
+
 function WorkspaceInner() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('report');
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Auth & RBAC State
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
+  const [verifiedOperator, setVerifiedOperator] = useState<UserAccount | null>(
+    null
+  );
+  const [logoutNotice, setLogoutNotice] = useState<SessionLogoutNotice | null>(
+    null
+  );
+  const [warningRemainingMs, setWarningRemainingMs] = useState<number | null>(
+    null
+  );
   const [isWorkspaceLoading, setIsWorkspaceLoading] = useState(false);
   const [authRefreshTick, setAuthRefreshTick] = useState(0);
+
+  const autoLogoutHours = useSyncExternalStore(
+    subscribeAutoLogoutHours,
+    getStoredAutoLogoutHours,
+    () => DEFAULT_AUTO_LOGOUT_HOURS
+  );
+
+  const lastActivityRef = useRef<number>(0);
+  const lastPersistedActivityRef = useRef<number>(0);
+  const warningOpenRef = useRef<boolean>(false);
+  const isLoggingOutRef = useRef<boolean>(false);
 
   // Shared School State
   const [schoolProfile, setSchoolProfile] = useState<SchoolProfile>(
@@ -151,6 +225,7 @@ function WorkspaceInner() {
       if (!uid || !currentUser) {
         if (!cancelled) {
           setUserAccount(null);
+          setVerifiedOperator(null);
           setManagedUsers([]);
           setIsWorkspaceLoading(false);
         }
@@ -160,6 +235,7 @@ function WorkspaceInner() {
       if (!emailVerified) {
         if (!cancelled) {
           setUserAccount(null);
+          setVerifiedOperator(null);
           setIsWorkspaceLoading(false);
         }
         return;
@@ -215,6 +291,7 @@ function WorkspaceInner() {
   }, [authReady, uid, emailVerified, currentUser, authRefreshTick, showToast]);
 
   const handleRefreshAuthAndStatus = async () => {
+    setLogoutNotice(null);
     if (auth.currentUser) {
       await auth.currentUser.reload();
       await auth.currentUser.getIdToken(true);
@@ -227,23 +304,185 @@ function WorkspaceInner() {
     if (userAccount?.role !== 'admin') return;
     const list = await listUserAccountsCloud();
     setManagedUsers(list);
+    setUserAccount((prev) =>
+      prev ? list.find((u) => u.uid === prev.uid) ?? prev : prev
+    );
+    setVerifiedOperator((prev) =>
+      prev ? list.find((u) => u.uid === prev.uid) ?? prev : prev
+    );
   };
 
-  const handleSignOut = async () => {
-    try {
-      await signOut(auth);
-      setActiveTab('report');
-      setUserAccount(null);
-      setManagedUsers([]);
-      setAttachments([]);
-      showToast('success', 'Anda telah logout dari portal.');
-    } catch (err) {
-      showToast(
-        'error',
-        err instanceof Error ? err.message : 'Gagal melakukan logout.'
-      );
-    }
+  const performSignOut = useCallback(
+    async (
+      notice: SessionLogoutNotice,
+      options?: { broadcast?: boolean }
+    ) => {
+      if (isLoggingOutRef.current) return;
+      isLoggingOutRef.current = true;
+      try {
+        await signOut(auth);
+        clearLastActivityAt();
+        if (options?.broadcast !== false) {
+          broadcastLogoutSignal();
+        }
+        setActiveTab('report');
+        setUserAccount(null);
+        setVerifiedOperator(null);
+        setManagedUsers([]);
+        setAttachments([]);
+        setWarningRemainingMs(null);
+        warningOpenRef.current = false;
+        setLogoutNotice(notice);
+        if (notice.reason === 'inactivity') {
+          showToast(
+            'error',
+            `Sesi berakhir otomatis karena tidak aktif selama ${notice.hours} jam.`
+          );
+        } else {
+          showToast('success', 'Anda telah logout dari portal.');
+        }
+      } catch (err) {
+        showToast(
+          'error',
+          err instanceof Error ? err.message : 'Gagal melakukan logout.'
+        );
+      } finally {
+        isLoggingOutRef.current = false;
+      }
+    },
+    [showToast]
+  );
+
+  const handleSignOut = useCallback(async () => {
+    await performSignOut({ reason: 'manual' });
+  }, [performSignOut]);
+
+  const handleChangeAutoLogoutHours = (nextRaw: number) => {
+    if (!isValidAutoLogoutHours(nextRaw)) return;
+    setStoredAutoLogoutHours(nextRaw);
+    emitAutoLogoutHoursChange();
+    const now = Date.now();
+    lastActivityRef.current = now;
+    lastPersistedActivityRef.current = now;
+    writeLastActivityAt(now);
+    setWarningRemainingMs(null);
+    warningOpenRef.current = false;
+    showToast(
+      'success',
+      `Logout otomatis diatur ke ${nextRaw} jam tidak aktif.`
+    );
   };
+
+  const handleStaySignedIn = useCallback(() => {
+    const now = Date.now();
+    lastActivityRef.current = now;
+    lastPersistedActivityRef.current = now;
+    writeLastActivityAt(now);
+    warningOpenRef.current = false;
+    setWarningRemainingMs(null);
+  }, []);
+
+  // Auto-logout saat pengguna tidak aktif selama durasi yang ditentukan
+  const isSessionMonitored = Boolean(
+    authReady && uid && userAccount?.status === 'active'
+  );
+  const timeoutMs = autoLogoutHours * 60 * 60 * 1000;
+
+  useEffect(() => {
+    if (!isSessionMonitored) {
+      warningOpenRef.current = false;
+      return;
+    }
+
+    const now = Date.now();
+    const storedLast = readLastActivityAt();
+
+    // Cek segera apakah sesi sebelumnya sudah melewati batas tidak aktif
+    if (storedLast && now - storedLast >= timeoutMs) {
+      const expireTimer = window.setTimeout(() => {
+        void performSignOut({ reason: 'inactivity', hours: autoLogoutHours });
+      }, 0);
+      return () => {
+        window.clearTimeout(expireTimer);
+      };
+    }
+
+    lastActivityRef.current = storedLast ?? now;
+    lastPersistedActivityRef.current = storedLast ?? now;
+    if (!storedLast) {
+      writeLastActivityAt(now);
+    }
+
+    const recordActivity = () => {
+      if (warningOpenRef.current) return;
+      const current = Date.now();
+      lastActivityRef.current = current;
+      if (current - lastPersistedActivityRef.current >= 15_000) {
+        lastPersistedActivityRef.current = current;
+        writeLastActivityAt(current);
+      }
+    };
+
+    const activityEvents: (keyof WindowEventMap)[] = [
+      'mousedown',
+      'mousemove',
+      'keydown',
+      'scroll',
+      'touchstart',
+      'click',
+      'pointerdown',
+    ];
+
+    for (const evt of activityEvents) {
+      window.addEventListener(evt, recordActivity, { passive: true });
+    }
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEY_LAST_ACTIVITY && e.newValue) {
+        const synced = Number(e.newValue);
+        if (Number.isFinite(synced) && synced > lastActivityRef.current) {
+          lastActivityRef.current = synced;
+          lastPersistedActivityRef.current = synced;
+          if (warningOpenRef.current) {
+            warningOpenRef.current = false;
+            setWarningRemainingMs(null);
+          }
+        }
+      }
+      if (e.key === STORAGE_KEY_LOGOUT_SIGNAL && e.newValue) {
+        void performSignOut({ reason: 'manual' }, { broadcast: false });
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    const checkInterval = window.setInterval(() => {
+      const latestStored = readLastActivityAt();
+      if (latestStored && latestStored > lastActivityRef.current) {
+        lastActivityRef.current = latestStored;
+      }
+      const elapsed = Date.now() - lastActivityRef.current;
+      const remaining = timeoutMs - elapsed;
+
+      if (remaining <= 0) {
+        window.clearInterval(checkInterval);
+        void performSignOut({ reason: 'inactivity', hours: autoLogoutHours });
+      } else if (remaining <= INACTIVITY_WARNING_MS) {
+        warningOpenRef.current = true;
+        setWarningRemainingMs(remaining);
+      } else if (warningOpenRef.current) {
+        warningOpenRef.current = false;
+        setWarningRemainingMs(null);
+      }
+    }, 1000);
+
+    return () => {
+      for (const evt of activityEvents) {
+        window.removeEventListener(evt, recordActivity);
+      }
+      window.removeEventListener('storage', handleStorage);
+      window.clearInterval(checkInterval);
+    };
+  }, [isSessionMonitored, timeoutMs, autoLogoutHours, performSignOut]);
 
   const syncDraftWithActivities = (
     currentDraft: SpjReportDraft,
@@ -623,6 +862,7 @@ function WorkspaceInner() {
       placeAndDate: report.placeAndDate,
       attachmentTitle: report.attachmentTitle,
       printFont: report.printFont || 'times',
+      kwitansiConfig: normalizeKwitansiConfig(report.kwitansiConfig),
       items: report.items.map((item) => ({
         ...item,
         adminFee: Math.max(0, Number(item.adminFee) || 0),
@@ -677,9 +917,15 @@ function WorkspaceInner() {
     );
   }
 
-  // Gate 2: Split 2-Column Login Page
+  // Gate 2: Split 2-Column Login Page (Firebase Cloud Auth)
   if (!currentUser) {
-    return <LoginPage onAuthCompleted={handleRefreshAuthAndStatus} />;
+    return (
+      <LoginPage
+        onAuthCompleted={handleRefreshAuthAndStatus}
+        logoutNotice={logoutNotice}
+        autoLogoutHours={autoLogoutHours}
+      />
+    );
   }
 
   // Gate 3: Loading Cloud Account & Data
@@ -714,6 +960,44 @@ function WorkspaceInner() {
     );
   }
 
+  // Gate 5: Login Nama & NIP sebelum masuk ke Menu Utama
+  if (!verifiedOperator) {
+    return (
+      <>
+        <NipLoginGate
+          currentAccount={userAccount}
+          directoryUsers={managedUsers}
+          autoLogoutHours={autoLogoutHours}
+          logoutNotice={logoutNotice}
+          onUnlock={(matched) => {
+            const now = Date.now();
+            lastActivityRef.current = now;
+            lastPersistedActivityRef.current = now;
+            writeLastActivityAt(now);
+            setLogoutNotice(null);
+            setWarningRemainingMs(null);
+            warningOpenRef.current = false;
+            setVerifiedOperator(matched);
+            showToast(
+              'success',
+              `Selamat datang, ${matched.displayName}.`
+            );
+          }}
+          onSwitchEmailAccount={handleSignOut}
+        />
+        {warningRemainingMs !== null && (
+          <InactivityWarningModal
+            remainingMs={warningRemainingMs}
+            autoLogoutHours={autoLogoutHours}
+            onStaySignedIn={handleStaySignedIn}
+            onLogoutNow={handleSignOut}
+          />
+        )}
+      </>
+    );
+  }
+
+  const activeUserDisplay = verifiedOperator;
   const isAdmin = userAccount.role === 'admin';
   const pendingUsersCount = managedUsers.filter(
     (u) => u.status === 'pending'
@@ -746,131 +1030,345 @@ function WorkspaceInner() {
   const currentTab: ActiveTab =
     activeTab === 'users' && !isAdmin ? 'report' : activeTab;
 
+  const activeTabMeta =
+    visibleTabs.find((tab) => tab.id === currentTab) ?? visibleTabs[0];
+
+  const userInitials = activeUserDisplay.displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('') || 'U';
+
+  const handleSelectTab = (tabId: ActiveTab) => {
+    setActiveTab(tabId);
+    setMobileMenuOpen(false);
+  };
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-[#F4F6FA] text-[#0F172A] flex flex-col print:bg-white print:block">
-        {/* Top Bar Contract (3 Zona Satu Baris) - Disembunyikan saat Cetak */}
-        <header className="no-print sticky top-0 z-30 bg-white/95 backdrop-blur-xs border-b border-slate-200/90">
-          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4 sm:gap-8">
-            {/* Zona 1: Judul Aplikasi Satu Baris */}
-            <div className="font-display text-sm sm:text-base font-bold tracking-tight text-slate-900 truncate min-w-0 xl:whitespace-nowrap xl:shrink-0">
-              Sistem Laporan SPJ &amp; Kwitansi BOSP
+      <div className="min-h-screen bg-[#F1F5F9] text-[#0F172A] flex print:bg-white print:block">
+        {/* Desktop Collapsible Sidebar */}
+        <aside
+          className={`no-print hidden lg:flex flex-col shrink-0 sticky top-0 h-screen bg-white border-r border-slate-200/80 transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] z-30 ${
+            sidebarCollapsed ? 'w-[76px]' : 'w-[256px]'
+          }`}
+        >
+          {/* Brand Header */}
+          <div
+            className={`h-16 border-b border-slate-200/70 flex items-center shrink-0 ${
+              sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'
+            }`}
+          >
+            {!sidebarCollapsed && (
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center shrink-0">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </div>
+                <span className="font-display text-sm font-bold tracking-tight text-slate-900 truncate">
+                  SPJ &amp; BOSP
+                </span>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              title={
+                sidebarCollapsed ? 'Perluas menu samping' : 'Ciutkan menu samping'
+              }
+              aria-label={
+                sidebarCollapsed ? 'Perluas menu samping' : 'Ciutkan menu samping'
+              }
+              className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              {sidebarCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+
+          {/* Menu Navigasi */}
+          <nav
+            aria-label="Navigasi Utama"
+            className="flex-1 overflow-y-auto modern-scroll py-4 px-3 space-y-1"
+          >
+            {visibleTabs.map((tab) => {
+              const isActive = currentTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectTab(tab.id)}
+                  title={sidebarCollapsed ? tab.label : undefined}
+                  className={`relative w-full flex items-center rounded-lg text-[13px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                    sidebarCollapsed
+                      ? 'justify-center p-2.5'
+                      : 'gap-3 px-3 py-2.5'
+                  } ${
+                    isActive
+                      ? 'bg-blue-50 text-blue-700 font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                  }`}
+                >
+                  <tab.icon
+                    className={`w-[18px] h-[18px] shrink-0 ${
+                      isActive ? 'text-blue-700' : 'text-slate-400'
+                    }`}
+                  />
+                  {!sidebarCollapsed && (
+                    <span className="truncate whitespace-nowrap flex-1 text-left">
+                      {tab.label}
+                    </span>
+                  )}
+                  {!sidebarCollapsed && tab.id === 'activities' && (
+                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                      {activities.length}
+                    </span>
+                  )}
+                  {!sidebarCollapsed && tab.id === 'recipients' && (
+                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                      {recipients.length}
+                    </span>
+                  )}
+                  {!sidebarCollapsed && tab.id === 'dashboard' && (
+                    <span className="text-[11px] font-mono tabular-nums text-slate-400">
+                      {archives.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Identitas Pengguna & Logout di Bawah Sidebar */}
+          <div className="border-t border-slate-200/70 p-3 space-y-2.5 shrink-0">
+            <div
+              className={`flex items-center ${
+                sidebarCollapsed ? 'justify-center' : 'gap-2.5 px-1.5'
+              }`}
+              title={`${activeUserDisplay.displayName}${
+                activeUserDisplay.nip
+                  ? ` · NIP ${formatNipDisplay(activeUserDisplay.nip)}`
+                  : ''
+              }`}
+            >
+              <div className="w-9 h-9 rounded-lg bg-slate-900 text-white text-xs font-display font-bold flex items-center justify-center shrink-0">
+                {userInitials}
+              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-slate-900 truncate">
+                    {activeUserDisplay.displayName}
+                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">
+                    {activeUserDisplay.role === 'admin'
+                      ? 'Admin Utama'
+                      : 'Operator / Bendahara'}
+                  </div>
+                  {activeUserDisplay.nip && (
+                    <div className="text-[10px] font-mono text-slate-400 truncate mt-0.5 flex items-center gap-1">
+                      <IdCard className="w-3 h-3 shrink-0" />
+                      {formatNipDisplay(activeUserDisplay.nip)}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Zona 2: Nav Links dengan Icon di Tiap Menu (Desktop) */}
-            <nav
-              aria-label="Navigasi Utama"
-              className="hidden xl:flex items-center gap-1 h-full"
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title={`Logout (${activeUserDisplay.displayName})`}
+              className={`w-full inline-flex items-center justify-center gap-2 text-xs font-semibold text-red-700 bg-red-50/90 border border-red-200/80 rounded-lg hover:bg-red-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500 ${
+                sidebarCollapsed ? 'p-2.5' : 'px-3 py-2'
+              }`}
             >
-              {visibleTabs.map((tab) => {
-                const isActive = currentTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`relative h-full inline-flex items-center gap-1.5 px-2.5 text-[13px] font-medium whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:ring-inset ${
-                      isActive
-                        ? 'text-blue-700 font-semibold'
-                        : 'text-slate-600 hover:text-slate-900 hover:bg-slate-50/80'
-                    }`}
-                  >
-                    <tab.icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-blue-700' : 'text-slate-400'
-                      }`}
-                    />
-                    <span>{tab.label}</span>
-                    {isActive && (
-                      <span className="absolute bottom-0 left-2 right-2 h-[2px] bg-blue-700 rounded-t-full" />
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span>Logout</span>}
+            </button>
+          </div>
+        </aside>
 
-            {/* Zona 3: Aksi Utama Logout */}
-            <div className="flex items-center shrink-0">
+        {/* Mobile Slide-Over Navigation Drawer */}
+        {mobileMenuOpen && (
+          <div className="no-print lg:hidden fixed inset-0 z-50 flex">
+            <div
+              className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <aside className="relative w-72 max-w-[85vw] h-full bg-white shadow-xl flex flex-col z-10">
+              <div className="h-14 px-4 border-b border-slate-200 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-blue-700 text-white flex items-center justify-center">
+                    <FileSpreadsheet className="w-4 h-4" />
+                  </div>
+                  <span className="font-display text-sm font-bold text-slate-900">
+                    SPJ &amp; BOSP
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMobileMenuOpen(false)}
+                  aria-label="Tutup menu navigasi"
+                  className="p-2 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <nav
+                aria-label="Navigasi Mobile"
+                className="flex-1 overflow-y-auto py-3 px-3 space-y-1"
+              >
+                {visibleTabs.map((tab) => {
+                  const isActive = currentTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => handleSelectTab(tab.id)}
+                      className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                        isActive
+                          ? 'bg-blue-50 text-blue-700 font-semibold'
+                          : 'text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <tab.icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-blue-700' : 'text-slate-400'
+                        }`}
+                      />
+                      <span className="truncate">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </nav>
+
+              <div className="border-t border-slate-200 p-4 space-y-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-lg bg-slate-900 text-white text-xs font-display font-bold flex items-center justify-center shrink-0">
+                    {userInitials}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 truncate">
+                      {activeUserDisplay.displayName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      {activeUserDisplay.role === 'admin'
+                        ? 'Admin Utama'
+                        : 'Operator / Bendahara'}
+                      {activeUserDisplay.nip
+                        ? ` · ${formatNipDisplay(activeUserDisplay.nip)}`
+                        : ''}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  Logout
+                </button>
+              </div>
+            </aside>
+          </div>
+        )}
+
+        {/* Area Konten Utama + Sticky Header Kontekstual */}
+        <div className="flex-1 min-w-0 flex flex-col print:block">
+          <header className="no-print sticky top-0 z-20 h-14 lg:h-16 bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-6 lg:px-7 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Buka menu navigasi"
+                className="lg:hidden p-2 -ml-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg shrink-0"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+
+              <div className="flex items-center gap-2 min-w-0 text-sm">
+                <activeTabMeta.icon className="w-4 h-4 text-blue-700 shrink-0 hidden sm:block" />
+                <span className="font-display font-bold text-slate-900 truncate whitespace-nowrap">
+                  {activeTabMeta.label}
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="hidden md:inline text-slate-300"
+                >
+                  /
+                </span>
+                <span className="hidden md:inline text-xs font-medium text-slate-500 truncate max-w-[260px]">
+                  {schoolProfile.schoolName}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 whitespace-nowrap">
+                <Cloud className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="hidden xl:inline">Cloud Firebase Tersinkron</span>
+                <span className="xl:hidden">Cloud Aktif</span>
+              </span>
+
+              <span
+                aria-hidden="true"
+                className="hidden sm:inline text-slate-200"
+              >
+                |
+              </span>
+
+              <label
+                htmlFor="auto-logout-select"
+                className="inline-flex items-center gap-1.5 text-xs text-slate-600 whitespace-nowrap"
+                title="Batas waktu otomatis logout saat aplikasi tidak digunakan"
+              >
+                <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="hidden md:inline">Auto-logout:</span>
+                <select
+                  id="auto-logout-select"
+                  value={autoLogoutHours}
+                  onChange={(e) =>
+                    handleChangeAutoLogoutHours(
+                      Number(e.target.value) as AutoLogoutHours
+                    )
+                  }
+                  className="px-2 py-1 text-xs font-medium bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600/30 focus:border-blue-600"
+                >
+                  {AUTO_LOGOUT_HOUR_OPTIONS.map((hrs) => (
+                    <option key={hrs} value={hrs}>
+                      {hrs} Jam
+                    </option>
+                  ))}
+                </select>
+              </label>
+
               <button
                 type="button"
                 onClick={handleSignOut}
-                title={`Logout (${userAccount.displayName})`}
-                className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50/90 border border-red-200 rounded-md hover:bg-red-100 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+                title={`Logout (${activeUserDisplay.displayName})`}
+                className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 whitespace-nowrap shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Logout
+                <span className="hidden sm:inline">Logout</span>
               </button>
             </div>
-          </div>
+          </header>
 
-          {/* Navigasi Responsif untuk Tablet/Mobile (< xl) dengan Icon */}
-          <nav
-            aria-label="Navigasi Responsif"
-            className="xl:hidden border-t border-slate-200 bg-slate-50/90 px-4 overflow-x-auto"
-          >
-            <div className="flex items-center gap-2">
-              {visibleTabs.map((tab) => {
-                const isActive = currentTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`py-2.5 px-2.5 inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap shrink-0 border-b-2 transition-colors ${
-                      isActive
-                        ? 'border-blue-700 text-blue-700 font-semibold'
-                        : 'border-transparent text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <tab.icon
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        isActive ? 'text-blue-700' : 'text-slate-400'
-                      }`}
-                    />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </nav>
-        </header>
-
-        {/* Konten Utama Workspace */}
-        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-5 print:max-w-none print:p-0 print:m-0">
-          <div className="no-print mb-5 pb-3 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-slate-500">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
-                <UserCheck className="w-3.5 h-3.5 text-blue-700" />
-                {userAccount.displayName}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span>{isAdmin ? 'Admin Utama' : 'Operator / Bendahara'}</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-slate-700 font-medium">
-                {schoolProfile.schoolName}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1 text-emerald-700 font-medium">
-                <Cloud className="w-3.5 h-3.5 text-emerald-600" />
-                Cloud Firebase Tersinkron
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 tabular-nums text-slate-500">
-              <span>{activities.length} Kegiatan</span>
-              <span aria-hidden="true">·</span>
-              <span>{recipients.length} Penerima</span>
-              <span aria-hidden="true">·</span>
-              <span>{archives.length} Arsip Laporan</span>
-            </div>
-          </div>
-
-          <motion.div
-            key={currentTab}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-            className="print:transform-none print:opacity-100"
-          >
+          {/* Konten Utama Workspace */}
+          <main className="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-7 py-5 lg:py-6 print:max-w-none print:p-0 print:m-0">
+            <motion.div
+              key={currentTab}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="print:transform-none print:opacity-100"
+            >
             {currentTab === 'dashboard' && (
               <TabDashboard
                 archives={archives}
@@ -945,6 +1443,7 @@ function WorkspaceInner() {
             )}
           </motion.div>
         </main>
+        </div>
 
         {/* Fallback Cetak jika user menekan Ctrl+P saat berada di Tab lain */}
         {currentTab !== 'report' && (
@@ -957,6 +1456,16 @@ function WorkspaceInner() {
               includeAttachmentsInPrint={true}
             />
           </div>
+        )}
+
+        {/* Dialog Peringatan Auto-Logout Tidak Aktif */}
+        {warningRemainingMs !== null && (
+          <InactivityWarningModal
+            remainingMs={warningRemainingMs}
+            autoLogoutHours={autoLogoutHours}
+            onStaySignedIn={handleStaySignedIn}
+            onLogoutNow={handleSignOut}
+          />
         )}
 
         {/* Toast Notifikasi Umpan Balik */}

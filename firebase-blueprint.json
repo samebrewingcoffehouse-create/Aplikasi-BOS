@@ -35,6 +35,11 @@
           "type": "string",
           "maxLength": 150
         },
+        "nip": {
+          "type": "string",
+          "maxLength": 40,
+          "pattern": "^[0-9 \\-]*$"
+        },
         "role": {
           "type": "string",
           "enum": ["admin", "operator"]
@@ -190,6 +195,10 @@
         "placeAndDate": { "type": "string", "maxLength": 150 },
         "attachmentTitle": { "type": "string", "maxLength": 300 },
         "printFont": { "type": "string", "enum": ["times", "arial"] },
+        "kwitansiConfig": {
+          "type": "object",
+          "description": "Pengaturan tata letak fleksibel kwitansi pengeluaran (gaya, kop, nomor bukti, susunan tanda tangan, dan opsi visibilitas baris)."
+        },
         "items": { "type": "array" },
         "totalGross": { "type": "number" },
         "totalPph21": { "type": "number" },

@@ -279,20 +279,20 @@ export default function TabDashboard({
   return (
     <div className="space-y-5">
       {/* Header Halaman Dashboard */}
-      <div className="bg-white border border-slate-200/90 rounded-lg p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="bg-white border border-slate-200/80 rounded-xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+          <h1 className="font-display text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2.5">
             <LayoutDashboard className="w-5 h-5 text-blue-700 shrink-0" />
             Dashboard Riwayat Kegiatan BOSP
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Pantau seluruh laporan kegiatan SPJ &amp; Kwitansi yang sudah tersimpan di Cloud, tinjau rincian penerima, atau muat ulang untuk dicetak.
           </p>
         </div>
         <button
           type="button"
           onClick={onCreateNewReport}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
         >
           <FilePlus2 className="w-4 h-4" />
           Buat Laporan Baru
@@ -301,63 +301,63 @@ export default function TabDashboard({
 
       {/* 4-Kolom Ringkasan KPI */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200/90 rounded-lg p-4">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
             <span>Kegiatan Tersimpan</span>
             <History className="w-4 h-4 text-blue-700 shrink-0" />
           </div>
-          <div className="mt-2 font-mono tabular-nums text-2xl font-bold text-slate-900">
+          <div className="mt-2.5 font-mono tabular-nums text-2xl font-bold text-slate-900">
             {filteredArchives.length}
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+          <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
             {hasActiveFilter
               ? `Dari total ${archives.length} arsip · ${monthSummaries.length} periode bulan`
               : `${monthSummaries.length} periode bulan tercatat`}
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-lg p-4">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
             <span>Total Belanja Bruto</span>
             <Banknote className="w-4 h-4 text-slate-600 shrink-0" />
           </div>
-          <div className="mt-2 font-mono tabular-nums text-2xl font-bold text-slate-900 truncate">
+          <div className="mt-2.5 font-mono tabular-nums text-2xl font-bold text-slate-900 truncate">
             {formatRupiah(kpiTotals.totalGross)}
           </div>
-          <div className="mt-1 text-xs text-slate-500 tabular-nums">
+          <div className="mt-1.5 text-xs text-slate-500 tabular-nums">
             {kpiTotals.totalRecipientRows} baris transaksi penerima
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-lg p-4">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
             <span>Biaya Admin &amp; PPh 21</span>
             <Calculator className="w-4 h-4 text-amber-600 shrink-0" />
           </div>
-          <div className="mt-2 font-mono tabular-nums text-2xl font-bold text-slate-900 truncate">
+          <div className="mt-2.5 font-mono tabular-nums text-2xl font-bold text-slate-900 truncate">
             {formatRupiah(kpiTotals.totalAdminFee + kpiTotals.totalPph21)}
           </div>
-          <div className="mt-1 text-xs text-slate-500 font-mono tabular-nums truncate">
+          <div className="mt-1.5 text-xs text-slate-500 font-mono tabular-nums truncate">
             Admin {formatRupiah(kpiTotals.totalAdminFee)} · PPh {formatRupiah(kpiTotals.totalPph21)}
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-lg p-4">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
             <span>Total Nilai Diterima</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
           </div>
-          <div className="mt-2 font-mono tabular-nums text-2xl font-bold text-blue-700 truncate">
+          <div className="mt-2.5 font-mono tabular-nums text-2xl font-bold text-blue-700 truncate">
             {formatRupiah(kpiTotals.totalNet)}
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1.5 text-xs text-slate-500">
             Akumulasi realisasi SPJ bersih
           </div>
         </div>
       </div>
 
       {/* Rekapitulasi Per Bulan & Toolbar Filter */}
-      <div className="bg-white border border-slate-200/90 rounded-lg p-4 space-y-4">
+      <div className="bg-white border border-slate-200/80 rounded-xl p-4 sm:p-5 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         {monthSummaries.length > 0 && (
           <div className="space-y-2">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
@@ -459,7 +459,7 @@ export default function TabDashboard({
       </div>
 
       {/* Tabel Data Kegiatan Tersimpan */}
-      <div className="bg-white border border-slate-200/90 rounded-lg overflow-hidden">
+      <div className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
             <FileText className="w-4 h-4 text-blue-700 shrink-0" />
@@ -511,10 +511,10 @@ export default function TabDashboard({
             </button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto modern-scroll">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                <tr className="bg-slate-50/90 border-b border-slate-200 text-xs font-semibold text-slate-600">
                   <th className="py-3 px-4 w-12 text-center">No</th>
                   <th className="py-3 px-4 min-w-[260px]">Kegiatan &amp; Uraian</th>
                   <th className="py-3 px-4 min-w-[180px]">Periode &amp; Tanggal</th>

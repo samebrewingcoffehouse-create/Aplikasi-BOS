@@ -1,4 +1,8 @@
-import { splitAccountCode } from './formatters';
+import {
+  DEFAULT_KWITANSI_CONFIG,
+  readStoredKwitansiDefaults,
+  splitAccountCode,
+} from './formatters';
 import {
   MasterActivity,
   MasterRecipient,
@@ -59,6 +63,7 @@ export function createInitialReportDraft(
   const firstRec = recipients[0] ?? DEFAULT_RECIPIENTS[0];
   const initialActivityType =
     firstAct.accountName || splitAccountCode(firstAct.accountCode).accountName;
+  const savedKwitansiDefaults = readStoredKwitansiDefaults();
 
   return {
     id: `spj-${Date.now()}`,
@@ -76,6 +81,9 @@ export function createInitialReportDraft(
     placeAndDate: 'Subang, 08 Desember 2026',
     attachmentTitle: firstAct.paymentDescription || '',
     printFont: 'times',
+    kwitansiConfig: savedKwitansiDefaults
+      ? { ...savedKwitansiDefaults }
+      : { ...DEFAULT_KWITANSI_CONFIG },
     items: [
       {
         id: 'item-initial-1',

@@ -6,8 +6,10 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  IdCard,
   Lock,
   Mail,
+  Pencil,
   Plus,
   RefreshCw,
   Search,
@@ -19,7 +21,12 @@ import {
   UserCog,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
+import {
+  formatNipDisplay,
+  sanitizeNipForStorage,
+} from '@/lib/auth-constants';
 import { createSecondaryAuthUser } from '@/lib/firebase';
 import {
   createUserAccountDocAsAdmin,
@@ -44,6 +51,7 @@ export default function Tab5UserManagement({
   onNotify,
 }: Tab5UserManagementProps) {
   const [displayName, setDisplayName] = useState('');
+  const [nip, setNip] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('operator');
@@ -54,6 +62,9 @@ export default function Tab5UserManagement({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
+  const [editingUid, setEditingUid] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editNip, setEditNip] = useState('');
 
   const pendingCount = users.filter((u) => u.status === 'pending').length;
   const activeCount = users.filter((u) => u.status === 'active').length;
@@ -80,11 +91,13 @@ export default function Tab5UserManagement({
         uid: created.uid,
         email: created.email,
         displayName: created.displayName,
+        nip: sanitizeNipForStorage(nip),
         role,
         status: 'active',
       });
       await onUsersChanged();
       setDisplayName('');
+      setNip('');
       setEmail('');
       setPassword('');
       setRole('operator');
@@ -102,6 +115,41 @@ export default function Tab5UserManagement({
       );
     } finally {
       setIsCreating(false);
+    }
+  };
+
+  const handleStartEditIdentity = (target: UserAccount) => {
+    setEditingUid(target.uid);
+    setEditName(target.displayName);
+    setEditNip(target.nip || '');
+    setConfirmDeleteUid(null);
+  };
+
+  const handleSaveIdentity = async (target: UserAccount) => {
+    const cleanName = editName.trim();
+    const cleanNip = sanitizeNipForStorage(editNip);
+    if (!cleanName) {
+      onNotify('error', 'Nama lengkap pengguna tidak boleh kosong.');
+      return;
+    }
+    setBusyUid(target.uid);
+    try {
+      await updateUserAccountAsAdmin(target.uid, {
+        displayName: cleanName,
+        nip: cleanNip,
+        role: target.role,
+        status: target.status,
+      });
+      await onUsersChanged();
+      setEditingUid(null);
+      onNotify('success', `Identitas & NIP ${cleanName} berhasil diperbarui.`);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'Gagal menyimpan perubahan identitas.'
+      );
+    } finally {
+      setBusyUid(null);
     }
   };
 
@@ -153,6 +201,7 @@ export default function Tab5UserManagement({
     if (!normalized) return true;
     return (
       u.displayName.toLowerCase().includes(normalized) ||
+      (u.nip || '').toLowerCase().includes(normalized) ||
       u.email.toLowerCase().includes(normalized) ||
       u.role.toLowerCase().includes(normalized)
     );
@@ -162,34 +211,34 @@ export default function Tab5UserManagement({
     <div className="space-y-6">
       {/* Ringkasan Statistik Pengguna */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200/90 rounded-lg px-4 py-3.5">
+        <div className="bg-white border border-slate-200/80 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Total Akun Terdaftar</span>
             <Users className="w-4 h-4 text-slate-400" />
           </div>
-          <div className="font-mono tabular-nums text-2xl font-bold text-slate-900 mt-1">
+          <div className="font-mono tabular-nums text-2xl font-bold text-slate-900 mt-1.5">
             {users.length}
           </div>
         </div>
-        <div className="bg-white border border-slate-200/90 rounded-lg px-4 py-3.5">
+        <div className="bg-white border border-slate-200/80 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Menunggu Persetujuan</span>
             <Clock className="w-4 h-4 text-amber-600" />
           </div>
-          <div className="font-mono tabular-nums text-2xl font-bold text-amber-700 mt-1">
+          <div className="font-mono tabular-nums text-2xl font-bold text-amber-700 mt-1.5">
             {pendingCount}
           </div>
         </div>
-        <div className="bg-white border border-slate-200/90 rounded-lg px-4 py-3.5">
+        <div className="bg-white border border-slate-200/80 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Akun Aktif</span>
             <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           </div>
-          <div className="font-mono tabular-nums text-2xl font-bold text-emerald-700 mt-1">
+          <div className="font-mono tabular-nums text-2xl font-bold text-emerald-700 mt-1.5">
             {activeCount}
           </div>
         </div>
-        <div className="bg-white border border-slate-200/90 rounded-lg px-4 py-3.5">
+        <div className="bg-white border border-slate-200/80 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between text-xs text-slate-500">
             <span>Akun Nonaktif</span>
             <ShieldOff className="w-4 h-4 text-slate-400" />
@@ -200,9 +249,9 @@ export default function Tab5UserManagement({
         </div>
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[360px_minmax(0,1fr)] gap-6 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[360px_minmax(0,1fr)] gap-5 items-start">
         {/* Form Tambah Pengguna Langsung oleh Admin */}
-        <section className="bg-white border border-slate-200/90 rounded-lg p-5">
+        <section className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-4 border-b border-slate-200 mb-4">
             <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-blue-700 shrink-0" />
@@ -232,8 +281,25 @@ export default function Tab5UserManagement({
                   required
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Contoh: Dian Novitasari, S.S."
+                  placeholder="Contoh: Gintar Tubagus"
                   className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                NIP (Untuk Login Nama &amp; NIP)
+              </label>
+              <div className="relative">
+                <IdCard className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={nip}
+                  onChange={(e) => setNip(e.target.value)}
+                  placeholder="Contoh: 199008252025211133"
+                  className="w-full pl-9 pr-3 py-2 text-sm font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
             </div>
@@ -305,7 +371,7 @@ export default function Tab5UserManagement({
         </section>
 
         {/* Tabel Daftar Pengguna & Persetujuan */}
-        <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden">
+        <section className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="p-4 border-b border-slate-200 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
@@ -324,7 +390,7 @@ export default function Tab5UserManagement({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cari nama atau email..."
+                    placeholder="Cari nama, NIP, atau email..."
                     className="w-full pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
                   />
                 </div>
@@ -383,10 +449,10 @@ export default function Tab5UserManagement({
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                     <th className="py-2.5 px-4 w-12 text-center">No</th>
-                    <th className="py-2.5 px-4">Nama &amp; Email</th>
+                    <th className="py-2.5 px-4">Nama, NIP &amp; Email</th>
                     <th className="py-2.5 px-4 w-40">Peran</th>
                     <th className="py-2.5 px-4 w-36">Status</th>
-                    <th className="py-2.5 px-4 text-right w-56">Aksi</th>
+                    <th className="py-2.5 px-4 text-right w-60">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -402,17 +468,50 @@ export default function Tab5UserManagement({
                           {idx + 1}
                         </td>
                         <td className="py-3 px-4 align-top">
-                          <div className="font-medium text-slate-900">
-                            {u.displayName}{' '}
-                            {isSelf && (
-                              <span className="text-xs font-normal text-blue-700">
-                                (Anda)
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs font-mono text-slate-500 mt-0.5">
-                            {u.email}
-                          </div>
+                          {editingUid === u.uid ? (
+                            <div className="space-y-1.5 max-w-xs">
+                              <input
+                                type="text"
+                                value={editName}
+                                onChange={(e) => setEditName(e.target.value)}
+                                placeholder="Nama lengkap"
+                                className="w-full px-2.5 py-1 text-xs bg-white border border-blue-400 rounded text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                              />
+                              <input
+                                type="text"
+                                inputMode="numeric"
+                                value={editNip}
+                                onChange={(e) => setEditNip(e.target.value)}
+                                placeholder="NIP (18 digit)"
+                                className="w-full px-2.5 py-1 text-xs font-mono bg-white border border-blue-400 rounded text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                              />
+                              <div className="text-[11px] font-mono text-slate-400">
+                                {u.email}
+                              </div>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="font-medium text-slate-900">
+                                {u.displayName}{' '}
+                                {isSelf && (
+                                  <span className="text-xs font-normal text-blue-700">
+                                    (Anda)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-xs font-mono text-slate-600 mt-0.5 flex items-center gap-1.5">
+                                <IdCard className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span>
+                                  {u.nip
+                                    ? `NIP ${formatNipDisplay(u.nip)}`
+                                    : 'NIP belum diisi'}
+                                </span>
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                                {u.email}
+                              </div>
+                            </>
+                          )}
                         </td>
                         <td className="py-3 px-4 align-top">
                           <select
@@ -455,11 +554,43 @@ export default function Tab5UserManagement({
                           )}
                         </td>
                         <td className="py-3 px-4 text-right align-top whitespace-nowrap">
-                          {isSelf ? (
-                            <span className="inline-flex items-center gap-1 text-xs text-slate-400">
-                              <Shield className="w-3.5 h-3.5" />
-                              Sesi Aktif
-                            </span>
+                          {editingUid === u.uid ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleSaveIdentity(u)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-blue-700 rounded hover:bg-blue-800 disabled:opacity-50"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                Simpan
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => setEditingUid(null)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-slate-100 rounded hover:bg-slate-200"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                                Batal
+                              </button>
+                            </div>
+                          ) : isSelf ? (
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleStartEditIdentity(u)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                Edit NIP
+                              </button>
+                              <span className="inline-flex items-center gap-1 text-xs text-slate-400">
+                                <Shield className="w-3.5 h-3.5" />
+                                Aktif
+                              </span>
+                            </div>
                           ) : confirmDeleteUid === u.uid ? (
                             <div className="inline-flex items-center gap-1.5">
                               <button
@@ -481,6 +612,16 @@ export default function Tab5UserManagement({
                             </div>
                           ) : (
                             <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleStartEditIdentity(u)}
+                                title="Edit Nama & NIP"
+                                aria-label={`Edit Nama dan NIP ${u.displayName}`}
+                                className="p-1.5 text-slate-500 hover:text-blue-700 rounded hover:bg-blue-50 transition-colors"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
                               {u.status === 'pending' && (
                                 <button
                                   type="button"

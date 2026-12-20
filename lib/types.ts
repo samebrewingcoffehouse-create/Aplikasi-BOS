@@ -3,6 +3,35 @@ export type PrintScope = 'both' | 'kwitansi' | 'lampiran';
 export type PrintPaperSize = 'a4' | 'f4';
 export type SaveArchiveMode = 'update' | 'new';
 
+export type KwitansiStyle = 'standard' | 'framed' | 'compact';
+export type KwitansiHeaderMode = 'school_only' | 'letterhead';
+export type KwitansiSignatureLayout =
+  | 'kepsek_bendahara'
+  | 'three_columns'
+  | 'kepsek_penerima';
+export type KwitansiDensity = 'compact' | 'normal' | 'spacious';
+
+export interface KwitansiConfig {
+  title: string;
+  receiptNumber: string;
+  style: KwitansiStyle;
+  headerMode: KwitansiHeaderMode;
+  density: KwitansiDensity;
+  signatureLayout: KwitansiSignatureLayout;
+  customReceivedFrom: string;
+  principalHeading: string;
+  treasurerHeading: string;
+  recipientHeading: string;
+  customRecipientName: string;
+  customRecipientNip: string;
+  showArkasCode: boolean;
+  showAccountCode: boolean;
+  showFiscalMeta: boolean;
+  showTaxBreakdown: boolean;
+  showMateraiBox: boolean;
+  showCutLine: boolean;
+}
+
 export type UserRole = 'admin' | 'operator';
 export type UserStatus = 'pending' | 'active' | 'disabled';
 
@@ -10,11 +39,16 @@ export interface UserAccount {
   uid: string;
   email: string;
   displayName: string;
+  nip?: string;
   role: UserRole;
   status: UserStatus;
   createdAt?: string;
   updatedAt?: string;
 }
+
+export type SessionLogoutNotice =
+  | { reason: 'manual' }
+  | { reason: 'inactivity'; hours: number };
 
 export interface SignatureTransform {
   visible: boolean;
@@ -102,6 +136,7 @@ export interface SpjReportDraft {
   placeAndDate: string;
   attachmentTitle: string;
   printFont: PrintFontOption;
+  kwitansiConfig?: KwitansiConfig;
   items: ReportLineItem[];
 }
 

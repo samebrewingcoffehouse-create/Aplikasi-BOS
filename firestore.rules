@@ -60,10 +60,11 @@ service cloud.firestore {
 
     function isValidUserAccount(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'nip', 'role', 'status', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
+        && (!('nip' in data) || (data.nip is string && data.nip.size() <= 40 && data.nip.matches('^[0-9 \\-]*$')))
         && data.role is string && (data.role == 'admin' || data.role == 'operator')
         && data.status is string && (data.status == 'pending' || data.status == 'active' || data.status == 'disabled')
         && data.createdAt is timestamp
@@ -164,6 +165,42 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidKwitansiConfig(cfg) {
+      return cfg is map
+        && cfg.keys().hasAll([
+          'title', 'receiptNumber', 'style', 'headerMode', 'density',
+          'signatureLayout', 'customReceivedFrom', 'principalHeading',
+          'treasurerHeading', 'recipientHeading', 'customRecipientName',
+          'customRecipientNip', 'showArkasCode', 'showAccountCode',
+          'showFiscalMeta', 'showTaxBreakdown', 'showMateraiBox', 'showCutLine'
+        ])
+        && cfg.keys().hasOnly([
+          'title', 'receiptNumber', 'style', 'headerMode', 'density',
+          'signatureLayout', 'customReceivedFrom', 'principalHeading',
+          'treasurerHeading', 'recipientHeading', 'customRecipientName',
+          'customRecipientNip', 'showArkasCode', 'showAccountCode',
+          'showFiscalMeta', 'showTaxBreakdown', 'showMateraiBox', 'showCutLine'
+        ])
+        && cfg.title is string && cfg.title.size() <= 100
+        && cfg.receiptNumber is string && cfg.receiptNumber.size() <= 80
+        && cfg.style is string && (cfg.style == 'standard' || cfg.style == 'framed' || cfg.style == 'compact')
+        && cfg.headerMode is string && (cfg.headerMode == 'school_only' || cfg.headerMode == 'letterhead')
+        && cfg.density is string && (cfg.density == 'compact' || cfg.density == 'normal' || cfg.density == 'spacious')
+        && cfg.signatureLayout is string && (cfg.signatureLayout == 'kepsek_bendahara' || cfg.signatureLayout == 'three_columns' || cfg.signatureLayout == 'kepsek_penerima')
+        && cfg.customReceivedFrom is string && cfg.customReceivedFrom.size() <= 200
+        && cfg.principalHeading is string && cfg.principalHeading.size() <= 80
+        && cfg.treasurerHeading is string && cfg.treasurerHeading.size() <= 80
+        && cfg.recipientHeading is string && cfg.recipientHeading.size() <= 80
+        && cfg.customRecipientName is string && cfg.customRecipientName.size() <= 150
+        && cfg.customRecipientNip is string && cfg.customRecipientNip.size() <= 80
+        && cfg.showArkasCode is bool
+        && cfg.showAccountCode is bool
+        && cfg.showFiscalMeta is bool
+        && cfg.showTaxBreakdown is bool
+        && cfg.showMateraiBox is bool
+        && cfg.showCutLine is bool;
+    }
+
     function isValidArchiveReport(data, reportId) {
       return data.keys().hasAll([
           'id', 'activityId', 'arkasCode', 'accountCode', 'paymentDescription',
@@ -175,7 +212,7 @@ service cloud.firestore {
           'id', 'activityId', 'arkasCode', 'activityCode', 'activityName',
           'accountCode', 'accountNumber', 'accountName', 'paymentDescription',
           'fiscalYear', 'fundingSource', 'periodStage', 'placeAndDate', 'attachmentTitle',
-          'printFont', 'items', 'totalGross', 'totalPph21', 'totalNet', 'terbilangText',
+          'printFont', 'kwitansiConfig', 'items', 'totalGross', 'totalPph21', 'totalNet', 'terbilangText',
           'savedAt', 'attachmentCount', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == reportId && isValidId(data.id)
@@ -193,6 +230,7 @@ service cloud.firestore {
         && data.placeAndDate is string && data.placeAndDate.size() >= 1 && data.placeAndDate.size() <= 150
         && data.attachmentTitle is string && data.attachmentTitle.size() >= 1 && data.attachmentTitle.size() <= 300
         && data.printFont is string && (data.printFont == 'times' || data.printFont == 'arial')
+        && (!('kwitansiConfig' in data) || isValidKwitansiConfig(data.kwitansiConfig))
         && data.items is list && data.items.size() >= 1 && data.items.size() <= 100 && data.items[0] is map
         && data.totalGross is number && data.totalGross >= 0
         && data.totalPph21 is number && data.totalPph21 >= 0
@@ -291,13 +329,13 @@ service cloud.firestore {
         && (
           (
             isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'status', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nip', 'role', 'status', 'updatedAt'])
           ) ||
           (
             request.auth.uid == userId &&
             incoming().role == existing().role &&
             incoming().status == existing().status &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nip', 'updatedAt'])
           )
         );
       allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
@@ -400,7 +438,7 @@ service cloud.firestore {
           'activityId', 'arkasCode', 'activityCode', 'activityName',
           'accountCode', 'accountNumber', 'accountName', 'paymentDescription',
           'fiscalYear', 'fundingSource', 'periodStage', 'placeAndDate',
-          'attachmentTitle', 'printFont', 'items', 'totalGross', 'totalPph21',
+          'attachmentTitle', 'printFont', 'kwitansiConfig', 'items', 'totalGross', 'totalPph21',
           'totalNet', 'terbilangText', 'savedAt', 'attachmentCount', 'updatedBy', 'updatedAt'
         ]);
       allow delete: if isValidId(reportId) && isActiveMember();

@@ -6,6 +6,7 @@ import {
   Calculator,
   Check,
   ClipboardList,
+  Columns2,
   Download,
   Eye,
   FilePlus2,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  SlidersHorizontal,
   Trash2,
   Type,
   Upload,
@@ -30,7 +32,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
+  DEFAULT_KWITANSI_CONFIG,
   DEFAULT_SIGNATURE_CONFIG,
+  KWITANSI_TITLE_PRESETS,
   MAX_ATTACHMENTS_PER_REPORT,
   combineAccountCode,
   combineArkasCode,
@@ -41,14 +45,21 @@ import {
   formatFileSize,
   formatRupiah,
   isUtilityAdminFeeActivity,
+  normalizeKwitansiConfig,
   normalizeSignatureConfig,
   readPdfAttachment,
   splitAccountCode,
   stripFileExtension,
   terbilangIndonesia,
+  writeStoredKwitansiDefaults,
 } from '@/lib/formatters';
 import {
   ArchivedSpjReport,
+  KwitansiConfig,
+  KwitansiDensity,
+  KwitansiHeaderMode,
+  KwitansiSignatureLayout,
+  KwitansiStyle,
   MasterActivity,
   MasterRecipient,
   PrintFontOption,
@@ -108,6 +119,9 @@ export default function Tab1ReportBuilder({
   onSaveProfile,
 }: Tab1ReportBuilderProps) {
   const [previewScale, setPreviewScale] = useState<number>(0.85);
+  const [layoutMode, setLayoutMode] = useState<'split' | 'input' | 'preview'>(
+    'split'
+  );
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
@@ -123,6 +137,8 @@ export default function Tab1ReportBuilder({
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
 
   const [showSignaturePanel, setShowSignaturePanel] = useState(false);
+  const [showKwitansiPanel, setShowKwitansiPanel] = useState(false);
+  const [kwitansiDefaultSaved, setKwitansiDefaultSaved] = useState(false);
   const [activeSignatureRole, setActiveSignatureRole] =
     useState<SignatureRole>('principal');
   const [signatureDrafts, setSignatureDrafts] = useState<
@@ -133,6 +149,28 @@ export default function Tab1ReportBuilder({
     null
   );
   const sigFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const kwitansiConfig = normalizeKwitansiConfig(draft.kwitansiConfig);
+  const handleUpdateKwitansi = (patch: Partial<KwitansiConfig>) => {
+    onChangeDraft({
+      ...draft,
+      kwitansiConfig: normalizeKwitansiConfig({
+        ...kwitansiConfig,
+        ...patch,
+      }),
+    });
+  };
+  const handleSaveKwitansiDefaults = () => {
+    writeStoredKwitansiDefaults(kwitansiConfig);
+    setKwitansiDefaultSaved(true);
+    window.setTimeout(() => setKwitansiDefaultSaved(false), 2000);
+  };
+  const handleResetKwitansi = () => {
+    onChangeDraft({
+      ...draft,
+      kwitansiConfig: { ...DEFAULT_KWITANSI_CONFIG },
+    });
+  };
 
   const effectivePrincipalSigConfig = normalizeSignatureConfig(
     signatureDrafts.principal ?? profile.principalSignatureConfig
@@ -492,12 +530,69 @@ export default function Tab1ReportBuilder({
 
   return (
     <>
-      <div className="grid grid-cols-1 xl:grid-cols-[460px_minmax(0,1fr)] gap-6 items-start">
+      {/* Toolbar Mode Tampilan Fleksibel */}
+      <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="group"
+          aria-label="Mode tampilan ruang kerja"
+          className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs"
+        >
+          {(
+            [
+              { id: 'split', label: 'Split', icon: Columns2 },
+              { id: 'input', label: 'Fokus Input', icon: FileText },
+              { id: 'preview', label: 'Fokus Pratinjau', icon: Eye },
+            ] as const
+          ).map((mode) => {
+            const isActive = layoutMode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => setLayoutMode(mode.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'bg-blue-700 text-white'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                }`}
+              >
+                <mode.icon className="w-3.5 h-3.5 shrink-0" />
+                {mode.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="hidden sm:inline text-xs text-slate-500 tabular-nums">
+            {draft.items.length} baris penerima · Total{' '}
+            <strong className="font-mono text-slate-800">
+              {formatRupiah(totalNet)}
+            </strong>
+          </span>
+        </div>
+      </div>
+
+      <div
+        className={
+          layoutMode === 'split'
+            ? 'grid grid-cols-1 xl:grid-cols-[410px_minmax(0,1fr)] 2xl:grid-cols-[460px_minmax(0,1fr)] gap-5 items-start print:block'
+            : 'block'
+        }
+      >
         {/* Kolom Kiri: Panel Input Laporan */}
-        <section className="no-print bg-white border border-slate-200/90 rounded-lg p-5 space-y-6">
-          <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-200">
+        <section
+          className={`no-print bg-white border border-slate-200/80 rounded-xl p-5 sm:p-6 space-y-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+            layoutMode === 'preview'
+              ? 'hidden'
+              : layoutMode === 'input'
+                ? 'max-w-4xl mx-auto'
+                : ''
+          }`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-200/80">
             <div>
-              <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
+              <h1 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
                 <FileText className="w-4 h-4 text-blue-700 shrink-0" />
                 Input Laporan SPJ BOSP
               </h1>
@@ -1287,10 +1382,14 @@ export default function Tab1ReportBuilder({
         </section>
 
         {/* Kolom Kanan: Pratinjau 2 Dokumen */}
-        <section className="min-w-0">
+        <section
+          className={`min-w-0 ${
+            layoutMode === 'input' ? 'hidden print:block' : 'block'
+          }`}
+        >
           {/* Toolbar Pratinjau (disembunyikan saat cetak) */}
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-3 px-4 py-2.5 bg-white border border-slate-200/90 rounded-lg">
-            <div className="flex items-center gap-2 text-xs text-slate-600">
+          <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-3 px-4 py-3 bg-white border border-slate-200/80 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
               <Eye className="w-4 h-4 text-blue-700 shrink-0" />
               <span className="font-semibold text-slate-900">
                 Pratinjau Kertas{' '}
@@ -1328,38 +1427,61 @@ export default function Tab1ReportBuilder({
                   </button>
                 ))}
               </div>
-              <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-md border border-slate-200">
+              <div className="inline-flex items-center gap-0.5 bg-slate-100 p-1 rounded-lg border border-slate-200/80">
                 <button
                   type="button"
                   onClick={() =>
                     setPreviewScale((s) =>
-                      Math.max(0.65, Number((s - 0.1).toFixed(2)))
+                      Math.max(0.5, Number((s - 0.1).toFixed(2)))
                     )
                   }
                   aria-label="Perkecil pratinjau"
-                  className="p-1 text-slate-600 hover:text-slate-900 rounded"
+                  className="p-1 text-slate-600 hover:text-slate-900 rounded-md hover:bg-white/70 transition-colors"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
-                <span className="px-2 text-xs font-mono tabular-nums text-slate-700">
+                <button
+                  type="button"
+                  onClick={() => setPreviewScale(0.85)}
+                  title="Reset zoom ke 85%"
+                  className="px-2 py-0.5 text-xs font-mono tabular-nums text-slate-700 hover:text-blue-700 rounded-md transition-colors"
+                >
                   {Math.round(previewScale * 100)}%
-                </span>
+                </button>
                 <button
                   type="button"
                   onClick={() =>
                     setPreviewScale((s) =>
-                      Math.min(1.1, Number((s + 0.1).toFixed(2)))
+                      Math.min(1.2, Number((s + 0.1).toFixed(2)))
                     )
                   }
                   aria-label="Perbesar pratinjau"
-                  className="p-1 text-slate-600 hover:text-slate-900 rounded"
+                  className="p-1 text-slate-600 hover:text-slate-900 rounded-md hover:bg-white/70 transition-colors"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
               </div>
               <button
                 type="button"
-                onClick={() => setShowSignaturePanel((open) => !open)}
+                onClick={() => {
+                  setShowKwitansiPanel((open) => !open);
+                  setShowSignaturePanel(false);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+                  showKwitansiPanel
+                    ? 'text-blue-700 bg-blue-50 border-blue-300'
+                    : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                Atur Kwitansi
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSignaturePanel((open) => !open);
+                  setShowKwitansiPanel(false);
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
                   showSignaturePanel
                     ? 'text-blue-700 bg-blue-50 border-blue-300'
@@ -1379,6 +1501,389 @@ export default function Tab1ReportBuilder({
               </button>
             </div>
           </div>
+
+          {/* Panel Pengaturan Fleksibel Kwitansi Pengeluaran */}
+          {showKwitansiPanel && (
+            <div className="no-print mb-3 bg-white border border-blue-200 rounded-xl p-4 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
+                  <SlidersHorizontal className="w-4 h-4 text-blue-700 shrink-0" />
+                  <span>Pengaturan Fleksibel Kwitansi Pengeluaran</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowKwitansiPanel(false)}
+                  aria-label="Tutup panel atur kwitansi"
+                  className="p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Baris 1: Gaya, Kop, Spasi */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="space-y-1.5">
+                  <div className="font-medium text-slate-700">Gaya Kwitansi</div>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                    {(
+                      [
+                        { value: 'standard', label: 'Standar' },
+                        { value: 'framed', label: 'Berbingkai' },
+                        { value: 'compact', label: '½ Hal.' },
+                      ] as { value: KwitansiStyle; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          handleUpdateKwitansi({
+                            style: opt.value,
+                            showCutLine:
+                              opt.value === 'compact'
+                                ? true
+                                : kwitansiConfig.style === 'compact'
+                                  ? false
+                                  : kwitansiConfig.showCutLine,
+                          })
+                        }
+                        className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          kwitansiConfig.style === opt.value
+                            ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-medium text-slate-700">Header / Kop</div>
+                  <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                    {(
+                      [
+                        { value: 'school_only', label: 'Nama Sekolah' },
+                        { value: 'letterhead', label: 'Kop + Logo' },
+                      ] as { value: KwitansiHeaderMode; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          handleUpdateKwitansi({ headerMode: opt.value })
+                        }
+                        className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          kwitansiConfig.headerMode === opt.value
+                            ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-medium text-slate-700">Spasi &amp; Ukuran</div>
+                  <div className="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                    {(
+                      [
+                        { value: 'compact', label: 'Kompak' },
+                        { value: 'normal', label: 'Normal' },
+                        { value: 'spacious', label: 'Lega' },
+                      ] as { value: KwitansiDensity; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          handleUpdateKwitansi({ density: opt.value })
+                        }
+                        className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          kwitansiConfig.density === opt.value
+                            ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Baris 2: Judul, Nomor Bukti, Sudah Terima Dari */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="space-y-1.5">
+                  <label className="block font-medium text-slate-700">
+                    Judul Kwitansi
+                  </label>
+                  <input
+                    type="text"
+                    value={kwitansiConfig.title}
+                    maxLength={100}
+                    onChange={(e) =>
+                      handleUpdateKwitansi({ title: e.target.value })
+                    }
+                    placeholder="KWITANSI PENGELUARAN"
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {KWITANSI_TITLE_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => handleUpdateKwitansi({ title: preset })}
+                        className="px-2 py-0.5 text-[10px] font-medium text-slate-600 bg-slate-100 border border-slate-200 rounded hover:bg-blue-50 hover:text-blue-700 hover:border-blue-200 transition-colors"
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block font-medium text-slate-700">
+                    Nomor Bukti / BKU (Opsional)
+                  </label>
+                  <input
+                    type="text"
+                    value={kwitansiConfig.receiptNumber}
+                    maxLength={80}
+                    onChange={(e) =>
+                      handleUpdateKwitansi({ receiptNumber: e.target.value })
+                    }
+                    placeholder="Contoh: 001/BOSP/XII/2026"
+                    className="w-full px-2.5 py-1.5 text-xs font-mono bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                  <label className="block font-medium text-slate-700 pt-1">
+                    Sudah Terima Dari (Kosong = Otomatis Bendahara)
+                  </label>
+                  <input
+                    type="text"
+                    value={kwitansiConfig.customReceivedFrom}
+                    maxLength={200}
+                    onChange={(e) =>
+                      handleUpdateKwitansi({
+                        customReceivedFrom: e.target.value,
+                      })
+                    }
+                    placeholder={`Bendahara BOSP ${profile.schoolName}`}
+                    className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
+              </div>
+
+              {/* Baris 3: Susunan Tanda Tangan */}
+              <div className="space-y-2.5 pt-2.5 border-t border-slate-100 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium text-slate-700">
+                    Susunan Tanda Tangan Kwitansi
+                  </span>
+                  <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200">
+                    {(
+                      [
+                        {
+                          value: 'kepsek_bendahara',
+                          label: 'Kepsek & Bendahara',
+                        },
+                        {
+                          value: 'three_columns',
+                          label: '3 Kolom (+ Penerima)',
+                        },
+                        {
+                          value: 'kepsek_penerima',
+                          label: 'Kepsek & Penerima',
+                        },
+                      ] as { value: KwitansiSignatureLayout; label: string }[]
+                    ).map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          handleUpdateKwitansi({ signatureLayout: opt.value })
+                        }
+                        className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap ${
+                          kwitansiConfig.signatureLayout === opt.value
+                            ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">
+                      Label Atas Kepsek
+                    </label>
+                    <input
+                      type="text"
+                      value={kwitansiConfig.principalHeading}
+                      maxLength={80}
+                      onChange={(e) =>
+                        handleUpdateKwitansi({
+                          principalHeading: e.target.value,
+                        })
+                      }
+                      placeholder="Mengetahui,"
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                  </div>
+                  {kwitansiConfig.signatureLayout !== 'kepsek_penerima' && (
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">
+                        Label Atas Bendahara
+                      </label>
+                      <input
+                        type="text"
+                        value={kwitansiConfig.treasurerHeading}
+                        maxLength={80}
+                        onChange={(e) =>
+                          handleUpdateKwitansi({
+                            treasurerHeading: e.target.value,
+                          })
+                        }
+                        placeholder="Lunas Dibayar, (opsional)"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                  )}
+                  {kwitansiConfig.signatureLayout !== 'kepsek_bendahara' && (
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">
+                        Label Jabatan Penerima
+                      </label>
+                      <input
+                        type="text"
+                        value={kwitansiConfig.recipientHeading}
+                        maxLength={80}
+                        onChange={(e) =>
+                          handleUpdateKwitansi({
+                            recipientHeading: e.target.value,
+                          })
+                        }
+                        placeholder="Yang Menerima,"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {kwitansiConfig.signatureLayout !== 'kepsek_bendahara' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">
+                        Nama Penerima (Kosong = Otomatis Penerima #1)
+                      </label>
+                      <input
+                        type="text"
+                        value={kwitansiConfig.customRecipientName}
+                        maxLength={150}
+                        onChange={(e) =>
+                          handleUpdateKwitansi({
+                            customRecipientName: e.target.value,
+                          })
+                        }
+                        placeholder={
+                          draft.items[0]?.recipientName ||
+                          'Otomatis dari penerima pertama'
+                        }
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 mb-1">
+                        NIP / NUPTK Penerima (Opsional)
+                      </label>
+                      <input
+                        type="text"
+                        value={kwitansiConfig.customRecipientNip}
+                        maxLength={80}
+                        onChange={(e) =>
+                          handleUpdateKwitansi({
+                            customRecipientNip: e.target.value,
+                          })
+                        }
+                        placeholder={draft.items[0]?.recipientNip || '-'}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Baris 4: Tampilkan / Sembunyikan Elemen */}
+              <div className="pt-2.5 border-t border-slate-100">
+                <div className="text-xs font-medium text-slate-700 mb-2">
+                  Elemen yang Ditampilkan
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                  {(
+                    [
+                      { key: 'showArkasCode', label: 'Kode Kegiatan ARKAS' },
+                      { key: 'showAccountCode', label: 'Kode Rekening Belanja' },
+                      { key: 'showFiscalMeta', label: 'TA & Sumber Dana' },
+                      { key: 'showTaxBreakdown', label: 'Rincian Bruto & Pajak' },
+                      { key: 'showMateraiBox', label: 'Kotak Materai Rp10.000' },
+                      { key: 'showCutLine', label: 'Garis Potong Kertas' },
+                    ] as const
+                  ).map((item) => (
+                    <label
+                      key={item.key}
+                      className="inline-flex items-center gap-2 text-slate-700 cursor-pointer select-none px-2.5 py-1.5 rounded-md border border-slate-200 bg-slate-50/70 hover:bg-slate-100/80 transition-colors"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={kwitansiConfig[item.key]}
+                        onChange={(e) =>
+                          handleUpdateKwitansi({ [item.key]: e.target.checked })
+                        }
+                        className="rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                      />
+                      <span className="text-[11px] font-medium truncate">
+                        {item.label}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Footer Actions */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={handleResetKwitansi}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 border border-slate-200 rounded-md hover:bg-slate-200/70 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Standar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveKwitansiDefaults}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 transition-colors whitespace-nowrap"
+                >
+                  {kwitansiDefaultSaved ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      Tersimpan Sebagai Default
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5" />
+                      Jadikan Format Default
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Panel Pengaturan Tanda Tangan Langsung di Pratinjau */}
           {showSignaturePanel && (
@@ -1614,7 +2119,7 @@ export default function Tab1ReportBuilder({
           )}
 
           {/* Kanvas Kertas Pratinjau */}
-          <div className="bg-slate-200/80 border border-slate-300 rounded-lg p-4 sm:p-6 overflow-x-auto print:bg-transparent print:border-none print:p-0 print:overflow-visible">
+          <div className="bg-slate-200/60 border border-slate-200/90 rounded-xl p-4 sm:p-6 overflow-x-auto modern-scroll print:bg-transparent print:border-none print:p-0 print:overflow-visible">
             <DocumentPreview
               profile={profile}
               draft={draft}

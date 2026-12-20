@@ -11,6 +11,7 @@ import {
 import {
   AlertCircle,
   CheckCircle2,
+  Clock,
   Eye,
   EyeOff,
   FileSpreadsheet,
@@ -22,11 +23,14 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { auth } from '@/lib/firebase';
+import { SessionLogoutNotice } from '@/lib/types';
 
 type AuthMode = 'login' | 'register' | 'reset';
 
 interface LoginPageProps {
   onAuthCompleted: () => void;
+  logoutNotice?: SessionLogoutNotice | null;
+  autoLogoutHours?: number;
 }
 
 function translateAuthError(error: unknown): string {
@@ -56,7 +60,11 @@ function translateAuthError(error: unknown): string {
   return raw || 'Terjadi kendala saat memproses autentikasi.';
 }
 
-export default function LoginPage({ onAuthCompleted }: LoginPageProps) {
+export default function LoginPage({
+  onAuthCompleted,
+  logoutNotice = null,
+  autoLogoutHours = 2,
+}: LoginPageProps) {
   const [mode, setMode] = useState<AuthMode>('login');
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
@@ -118,12 +126,14 @@ export default function LoginPage({ onAuthCompleted }: LoginPageProps) {
   };
 
   return (
-    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 items-stretch bg-[#F8FAFC]">
+    <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 items-stretch bg-[#F1F5F9]">
       {/* Kolom Kiri: Panel Info Kedinasan */}
-      <aside className="bg-[#0F172A] text-white px-8 py-12 sm:px-14 lg:px-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800">
+      <aside className="bg-gradient-to-br from-[#0B1221] via-[#0F172A] to-[#172554] text-white px-8 py-12 sm:px-14 lg:px-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800/80">
         <div>
-          <div className="inline-flex items-center gap-2.5 text-sm font-display font-semibold text-blue-300 tracking-wide">
-            <FileSpreadsheet className="w-4 h-4 text-blue-400 shrink-0" />
+          <div className="inline-flex items-center gap-2.5 text-sm font-display font-semibold text-blue-200 tracking-wide">
+            <div className="w-8 h-8 rounded-lg bg-blue-600/25 border border-blue-400/30 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-4 h-4 text-blue-300" />
+            </div>
             <span>Sistem Laporan SPJ &amp; Kwitansi BOSP</span>
           </div>
 
@@ -165,13 +175,13 @@ export default function LoginPage({ onAuthCompleted }: LoginPageProps) {
         </div>
 
         <div className="mt-12 pt-6 border-t border-slate-800 text-xs text-slate-400">
-          Seluruh data master dan laporan tersimpan otomatis di Cloud Firebase Firestore.
+          Seluruh data tersimpan di Cloud Firebase Firestore dengan fitur verifikasi Nama &amp; NIP serta logout otomatis setelah {autoLogoutHours} jam tidak aktif.
         </div>
       </aside>
 
       {/* Kolom Kanan: Kartu Formulir Login */}
       <main className="flex items-center justify-center px-6 py-12 sm:px-12">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-lg p-7 sm:p-8 space-y-6">
+        <div className="w-full max-w-md bg-white border border-slate-200/80 rounded-2xl shadow-[0_12px_36px_-16px_rgba(15,23,42,0.12)] p-7 sm:p-8 space-y-6">
           <div>
             <h2 className="font-display text-xl font-bold text-slate-900">
               {mode === 'login'
@@ -215,6 +225,19 @@ export default function LoginPage({ onAuthCompleted }: LoginPageProps) {
                 <UserPlus className="w-3.5 h-3.5" />
                 Daftar Akun
               </button>
+            </div>
+          )}
+
+          {logoutNotice?.reason === 'inactivity' && !feedback && (
+            <div
+              role="status"
+              className="flex items-start gap-2.5 p-3 text-xs border rounded-md bg-amber-50 text-amber-900 border-amber-200"
+            >
+              <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                Anda telah otomatis logout karena tidak ada aktivitas selama{' '}
+                <strong>{logoutNotice.hours} jam</strong>. Silakan masuk kembali.
+              </span>
             </div>
           )}
 

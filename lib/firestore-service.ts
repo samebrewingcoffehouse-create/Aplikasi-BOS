@@ -17,6 +17,12 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_NAME,
+  BOOTSTRAP_ADMIN_NIP,
+  sanitizeNipForStorage,
+} from './auth-constants';
+import {
   DEFAULT_ACTIVITIES,
   DEFAULT_RECIPIENTS,
   DEFAULT_SCHOOL_PROFILE,
@@ -24,6 +30,7 @@ import {
 import {
   combineAccountCode,
   combineArkasCode,
+  normalizeKwitansiConfig,
   normalizeLetterheadFontSize,
   normalizeSignatureConfig,
   splitAccountCode,
@@ -179,10 +186,43 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
 
   if (snap.exists()) {
     const raw = snap.data();
+    const rawEmail = String(raw.email || user.email || '');
+    const isBootstrapAdmin =
+      rawEmail.trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+    const rawDisplayName = String(
+      raw.displayName || user.displayName || rawEmail || 'Pengguna'
+    ).trim();
+    const rawNip = sanitizeNipForStorage(
+      typeof raw.nip === 'string' ? raw.nip : ''
+    );
+
+    const shouldHydrateBootstrapNip = isBootstrapAdmin && !rawNip;
+    const nextNip = shouldHydrateBootstrapNip ? BOOTSTRAP_ADMIN_NIP : rawNip;
+    const nextDisplayName =
+      shouldHydrateBootstrapNip &&
+      (!rawDisplayName ||
+        rawDisplayName.toLowerCase() === rawEmail.split('@')[0]?.toLowerCase() ||
+        rawDisplayName.toLowerCase() === rawEmail.toLowerCase())
+        ? BOOTSTRAP_ADMIN_NAME
+        : rawDisplayName;
+
+    if (shouldHydrateBootstrapNip) {
+      try {
+        await updateDoc(accountRef, {
+          displayName: nextDisplayName.slice(0, 150),
+          nip: nextNip,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        console.warn('Bootstrap admin NIP hydration skipped:', error);
+      }
+    }
+
     return {
       uid: raw.uid || user.uid,
-      email: raw.email || user.email || '',
-      displayName: raw.displayName || user.displayName || user.email || 'Pengguna',
+      email: rawEmail,
+      displayName: nextDisplayName,
+      nip: nextNip,
       role: raw.role === 'admin' ? 'admin' : 'operator',
       status:
         raw.status === 'active' || raw.status === 'disabled'
@@ -203,16 +243,15 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
   }
 
   const email = (user.email || '').trim().slice(0, 200);
+  const isRuntimeAdminEmail = email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
   const displayName = (
-    user.displayName ||
-    email.split('@')[0] ||
-    'Pengguna'
+    isRuntimeAdminEmail
+      ? user.displayName || BOOTSTRAP_ADMIN_NAME
+      : user.displayName || email.split('@')[0] || 'Pengguna'
   )
     .trim()
     .slice(0, 150);
-
-  const isRuntimeAdminEmail =
-    email.toLowerCase() === 'samebrewing.coffehouse@gmail.com';
+  const initialNip = isRuntimeAdminEmail ? BOOTSTRAP_ADMIN_NIP : '';
 
   if (!bootstrapExists) {
     // Atomic first-run admin claim
@@ -225,6 +264,7 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
       uid: user.uid,
       email,
       displayName,
+      nip: initialNip,
       role: 'admin',
       status: 'active',
       createdAt: serverTimestamp(),
@@ -239,6 +279,7 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
       uid: user.uid,
       email,
       displayName,
+      nip: initialNip,
       role: 'admin',
       status: 'active',
     };
@@ -252,6 +293,7 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
       uid: user.uid,
       email,
       displayName,
+      nip: initialNip,
       role: assignedRole,
       status: assignedStatus,
       createdAt: serverTimestamp(),
@@ -265,6 +307,7 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
     uid: user.uid,
     email,
     displayName,
+    nip: initialNip,
     role: assignedRole,
     status: assignedStatus,
   };
@@ -281,6 +324,7 @@ export async function listUserAccountsCloud(): Promise<UserAccount[]> {
         uid: raw.uid || d.id,
         email: raw.email || '',
         displayName: raw.displayName || '',
+        nip: sanitizeNipForStorage(typeof raw.nip === 'string' ? raw.nip : ''),
         role: (raw.role === 'admin' ? 'admin' : 'operator') as UserRole,
         status: (raw.status === 'active' || raw.status === 'disabled'
           ? raw.status
@@ -300,6 +344,7 @@ export async function createUserAccountDocAsAdmin(params: {
   uid: string;
   email: string;
   displayName: string;
+  nip?: string;
   role: UserRole;
   status: UserStatus;
 }): Promise<void> {
@@ -309,6 +354,7 @@ export async function createUserAccountDocAsAdmin(params: {
       uid: params.uid,
       email: params.email.trim().slice(0, 200),
       displayName: params.displayName.trim().slice(0, 150),
+      nip: sanitizeNipForStorage(params.nip || ''),
       role: params.role,
       status: params.status,
       createdAt: serverTimestamp(),
@@ -321,16 +367,25 @@ export async function createUserAccountDocAsAdmin(params: {
 
 export async function updateUserAccountAsAdmin(
   uid: string,
-  updates: { displayName: string; role: UserRole; status: UserStatus }
+  updates: {
+    displayName: string;
+    nip?: string;
+    role: UserRole;
+    status: UserStatus;
+  }
 ): Promise<void> {
   const path = `user_accounts/${uid}`;
   try {
-    await updateDoc(doc(db, 'user_accounts', uid), {
+    const payload: Record<string, unknown> = {
       displayName: updates.displayName.trim().slice(0, 150),
       role: updates.role,
       status: updates.status,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof updates.nip === 'string') {
+      payload.nip = sanitizeNipForStorage(updates.nip);
+    }
+    await updateDoc(doc(db, 'user_accounts', uid), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
@@ -500,6 +555,7 @@ export async function loadSharedSchoolData(uid: string): Promise<{
           placeAndDate: data.placeAndDate || '',
           attachmentTitle: data.attachmentTitle || '',
           printFont: data.printFont === 'arial' ? 'arial' : 'times',
+          kwitansiConfig: normalizeKwitansiConfig(data.kwitansiConfig),
           items: Array.isArray(data.items)
             ? data.items.map((item) => ({
                 ...item,
@@ -770,6 +826,7 @@ export async function saveArchiveCloud(
       300
     ),
     printFont: report.printFont === 'arial' ? 'arial' : 'times',
+    kwitansiConfig: normalizeKwitansiConfig(report.kwitansiConfig),
     items: report.items.slice(0, 100).map((item) => ({
       ...item,
       unitHonor: Math.max(0, Number(item.unitHonor) || 0),

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef } from 'react';
+import { Scissors } from 'lucide-react';
 import {
   DEFAULT_LETTERHEAD_SIZES,
   combineAccountCode,
@@ -9,6 +10,7 @@ import {
   formatRupiah,
   getLetterheadPrintClass,
   isUtilityAdminFeeActivity,
+  normalizeKwitansiConfig,
   normalizeSignatureConfig,
   terbilangIndonesia,
 } from '@/lib/formatters';
@@ -196,6 +198,7 @@ export default function DocumentPreview({
   );
   const totalGross = computedItems.reduce((sum, item) => sum + item.grossAmount, 0);
   const totalAdminFee = computedItems.reduce((sum, item) => sum + item.adminFee, 0);
+  const totalPph21 = computedItems.reduce((sum, item) => sum + item.pph21, 0);
   const totalNet = computedItems.reduce((sum, item) => sum + item.netAmount, 0);
   const terbilangText = terbilangIndonesia(totalNet);
   const fontClass = draft.printFont === 'arial' ? 'doc-font-arial' : 'doc-font-times';
@@ -208,7 +211,488 @@ export default function DocumentPreview({
     draft.accountCode ||
     '-';
 
+  const kwitansi = normalizeKwitansiConfig(draft.kwitansiConfig);
+  const isKwitansiCompact = kwitansi.style === 'compact';
+  const isKwitansiFramed = kwitansi.style === 'framed';
+  const receivedFromText =
+    kwitansi.customReceivedFrom.trim() ||
+    `Bendahara BOSP ${profile.schoolName || 'SD NEGERI TAMBAKAN I'}`;
+  const firstRecipient = computedItems[0];
+  const recipientDisplayName =
+    kwitansi.customRecipientName.trim() || firstRecipient?.recipientName || '-';
+  const recipientDisplayNip =
+    kwitansi.customRecipientNip.trim() || firstRecipient?.recipientNip || '';
+
+  const kwDensity =
+    kwitansi.density === 'compact' || isKwitansiCompact
+      ? {
+          bodyText: 'text-[9.5pt]',
+          titleText: 'text-[13pt]',
+          titleMargin: 'mb-4',
+          tableMargin: 'mb-4',
+          cellPad: 'py-0.5',
+          labelWidth: 'w-[155px]',
+          nominalMargin: 'mb-5',
+          nominalPad: 'px-4 py-1.5 text-[11.5pt]',
+          sigMargin: 'mt-3',
+          sigHeight: 'h-14',
+          sigMaxWidth: 145,
+          sigText: 'text-[9.5pt]',
+          headerMargin: 'mb-4',
+        }
+      : kwitansi.density === 'spacious'
+        ? {
+            bodyText: 'text-[11.5pt]',
+            titleText: 'text-[16pt]',
+            titleMargin: 'mb-10',
+            tableMargin: 'mb-10',
+            cellPad: 'py-2',
+            labelWidth: 'w-[195px]',
+            nominalMargin: 'mb-14',
+            nominalPad: 'px-7 py-2.5 text-[13.5pt]',
+            sigMargin: paperSize === 'f4' ? 'mt-12' : 'mt-8',
+            sigHeight: paperSize === 'f4' ? 'h-28' : 'h-24',
+            sigMaxWidth: 205,
+            sigText: 'text-[11.5pt]',
+            headerMargin: 'mb-9',
+          }
+        : {
+            bodyText: 'text-[11pt]',
+            titleText: 'text-[15pt]',
+            titleMargin: 'mb-7',
+            tableMargin: 'mb-7',
+            cellPad: 'py-1.5',
+            labelWidth: 'w-[185px]',
+            nominalMargin: 'mb-10',
+            nominalPad: 'px-6 py-2 text-[13pt]',
+            sigMargin: paperSize === 'f4' ? 'mt-8' : 'mt-4',
+            sigHeight: paperSize === 'f4' ? 'h-24' : 'h-20',
+            sigMaxWidth: 190,
+            sigText: 'text-[11pt]',
+            headerMargin: 'mb-7',
+          };
+
   const paperClass = paperSize === 'f4' ? 'paper-f4' : '';
+
+  const renderLetterhead = (compactMargin = false) => (
+    <header
+      className={`pb-2 ${compactMargin ? 'mb-3' : 'mb-4'} border-b-[3px] border-black relative`}
+    >
+      <div className="grid grid-cols-[72px_1fr_72px] items-center gap-3 pb-2">
+        <div className="flex items-center justify-start h-[72px]">
+          {profile.logoLeftDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={profile.logoLeftDataUrl}
+              alt="Logo Kiri Pemda"
+              referrerPolicy="no-referrer"
+              className="max-h-[72px] max-w-[72px] w-auto h-auto object-contain"
+            />
+          ) : null}
+        </div>
+
+        <div className="text-center leading-tight">
+          <div
+            className={`uppercase font-bold tracking-wide ${getLetterheadPrintClass(
+              profile.letterheadSize1,
+              DEFAULT_LETTERHEAD_SIZES.line1
+            )}`}
+          >
+            {profile.letterheadLine1 || 'PEMERINTAH KABUPATEN SUBANG'}
+          </div>
+          <div
+            className={`uppercase font-bold tracking-wide ${getLetterheadPrintClass(
+              profile.letterheadSize2,
+              DEFAULT_LETTERHEAD_SIZES.line2
+            )}`}
+          >
+            {profile.letterheadLine2 || 'DINAS PENDIDIKAN DAN KEBUDAYAAN'}
+          </div>
+          <div
+            className={`uppercase font-bold tracking-wider mt-0.5 ${getLetterheadPrintClass(
+              profile.letterheadSize3,
+              DEFAULT_LETTERHEAD_SIZES.line3
+            )}`}
+          >
+            {profile.letterheadLine3 || 'SD NEGERI TAMBAKAN I'}
+          </div>
+          <div className="text-[9pt] font-normal mt-1 leading-snug">
+            {profile.addressRegion || 'Kecamatan Jalancagak, Kabupaten Subang'}
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end h-[72px]">
+          {profile.logoRightDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={profile.logoRightDataUrl}
+              alt="Logo Kanan Sekolah"
+              referrerPolicy="no-referrer"
+              className="max-h-[72px] max-w-[72px] w-auto h-auto object-contain"
+            />
+          ) : null}
+        </div>
+      </div>
+      {/* Garis tipis kedua membentuk garis ganda tebal-tipis */}
+      <div className="border-b border-black -mb-[6px]" />
+    </header>
+  );
+
+  const renderMateraiBox = () => (
+    <div className="inline-flex items-center justify-center border border-dashed border-slate-500 text-[7pt] text-slate-600 px-2 py-1 leading-tight text-center w-[62px] h-[38px] mr-2 shrink-0 select-none">
+      <span>
+        Materai
+        <br />
+        Rp10.000
+      </span>
+    </div>
+  );
+
+  const kwitansiBody = (
+    <div>
+      {/* Header Kwitansi: Kop Surat Lengkap atau Nama Sekolah Saja + Opsional No. Bukti */}
+      {kwitansi.headerMode === 'letterhead' ? (
+        <div className={isKwitansiCompact ? 'mb-3' : 'mb-5'}>
+          {renderLetterhead(isKwitansiCompact)}
+          {kwitansi.receiptNumber.trim() && (
+            <div className="text-right text-[9.5pt] mt-1 tabular-nums">
+              No. Bukti: <span className="font-semibold">{kwitansi.receiptNumber.trim()}</span>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div
+          className={`flex items-start justify-between gap-4 leading-snug ${kwDensity.headerMargin}`}
+        >
+          <div className="text-[11pt] font-bold uppercase tracking-wide">
+            {profile.schoolName || 'SD NEGERI TAMBAKAN I'}
+          </div>
+          {kwitansi.receiptNumber.trim() && (
+            <div className="text-right text-[9.5pt] shrink-0 tabular-nums border border-black/40 px-2.5 py-0.5">
+              No. Bukti:{' '}
+              <span className="font-bold">{kwitansi.receiptNumber.trim()}</span>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Judul Kwitansi */}
+      <h2
+        className={`text-center font-bold uppercase underline underline-offset-4 tracking-wider ${kwDensity.titleText} ${kwDensity.titleMargin}`}
+      >
+        {kwitansi.title.trim() || 'KWITANSI PENGELUARAN'}
+      </h2>
+
+      {/* Rincian Sejajar Titik Dua */}
+      <table
+        className={`w-full border-collapse leading-relaxed ${kwDensity.bodyText} ${kwDensity.tableMargin}`}
+      >
+        <tbody>
+          {kwitansi.showArkasCode && (
+            <tr>
+              <td
+                className={`${kwDensity.labelWidth} ${kwDensity.cellPad} align-top whitespace-nowrap`}
+              >
+                Kode Kegiatan ARKAS
+              </td>
+              <td className={`w-[18px] ${kwDensity.cellPad} align-top text-center`}>
+                :
+              </td>
+              <td className={`${kwDensity.cellPad} align-top`}>{displayArkas}</td>
+            </tr>
+          )}
+          {kwitansi.showAccountCode && (
+            <tr>
+              <td
+                className={`${kwDensity.labelWidth} ${kwDensity.cellPad} align-top whitespace-nowrap`}
+              >
+                Kode Rekening Belanja
+              </td>
+              <td className={`w-[18px] ${kwDensity.cellPad} align-top text-center`}>
+                :
+              </td>
+              <td className={`${kwDensity.cellPad} align-top`}>{displayAccount}</td>
+            </tr>
+          )}
+          {kwitansi.showFiscalMeta && (
+            <tr>
+              <td
+                className={`${kwDensity.labelWidth} ${kwDensity.cellPad} align-top whitespace-nowrap`}
+              >
+                TA / Sumber Dana
+              </td>
+              <td className={`w-[18px] ${kwDensity.cellPad} align-top text-center`}>
+                :
+              </td>
+              <td className={`${kwDensity.cellPad} align-top`}>
+                {[
+                  draft.fiscalYear ? `Tahun Anggaran ${draft.fiscalYear}` : '',
+                  draft.fundingSource || '',
+                  draft.periodStage || '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || '-'}
+              </td>
+            </tr>
+          )}
+          <tr>
+            <td
+              className={`${kwDensity.labelWidth} ${kwDensity.cellPad} align-top whitespace-nowrap`}
+            >
+              Sudah Terima Dari
+            </td>
+            <td className={`w-[18px] ${kwDensity.cellPad} align-top text-center`}>
+              :
+            </td>
+            <td className={`${kwDensity.cellPad} align-top`}>{receivedFromText}</td>
+          </tr>
+          <tr>
+            <td
+              className={`${kwDensity.labelWidth} ${kwDensity.cellPad} align-top whitespace-nowrap`}
+            >
+              Uang Sejumlah
+            </td>
+            <td className={`w-[18px] ${kwDensity.cellPad} align-top text-center`}>
+              :
+            </td>
+            <td className={`${kwDensity.cellPad} align-top font-bold italic`}>
+              # {terbilangText} #
+            </td>
+          </tr>
+          <tr>
+            <td
+              className={`${kwDensity.labelWidth} ${kwDensity.cellPad} align-top whitespace-nowrap`}
+            >
+              Untuk Pembayaran
+            </td>
+            <td className={`w-[18px] ${kwDensity.cellPad} align-top text-center`}>
+              :
+            </td>
+            <td className={`${kwDensity.cellPad} align-top`}>
+              {draft.paymentDescription || '-'}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* Kotak Nominal + Opsional Rincian Pajak / Bruto */}
+      <div
+        className={`flex flex-wrap items-center justify-between gap-4 ${kwDensity.nominalMargin}`}
+      >
+        <div
+          className={`inline-block border-2 border-black font-bold tabular-nums ${kwDensity.nominalPad}`}
+        >
+          {formatRupiah(totalNet, true)}
+        </div>
+
+        {kwitansi.showTaxBreakdown && (
+          <table className="border-collapse text-[8.5pt] leading-tight border border-black/60 min-w-[210px]">
+            <tbody>
+              <tr>
+                <td className="px-2 py-1 border-b border-black/30">Jumlah Bruto</td>
+                <td className="px-2 py-1 border-b border-black/30 text-right tabular-nums">
+                  {formatRupiah(totalGross, true)}
+                </td>
+              </tr>
+              {hasAdminFee && totalAdminFee > 0 && (
+                <tr>
+                  <td className="px-2 py-1 border-b border-black/30">Biaya Admin</td>
+                  <td className="px-2 py-1 border-b border-black/30 text-right tabular-nums">
+                    +{formatRupiah(totalAdminFee, true)}
+                  </td>
+                </tr>
+              )}
+              <tr>
+                <td className="px-2 py-1 border-b border-black/30">Potongan PPh 21</td>
+                <td className="px-2 py-1 border-b border-black/30 text-right tabular-nums">
+                  -{formatRupiah(totalPph21, true)}
+                </td>
+              </tr>
+              <tr className="font-bold">
+                <td className="px-2 py-1">Jumlah Dibayarkan</td>
+                <td className="px-2 py-1 text-right tabular-nums">
+                  {formatRupiah(totalNet, true)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Susunan Tanda Tangan Fleksibel */}
+      {kwitansi.signatureLayout === 'three_columns' ? (
+        <div
+          className={`grid grid-cols-3 gap-4 leading-snug ${kwDensity.sigText} ${kwDensity.sigMargin}`}
+        >
+          {/* Kolom 1: Kepala Sekolah */}
+          <div className="text-left">
+            <div>{kwitansi.principalHeading || '\u00A0'}</div>
+            <div>Kepala Sekolah</div>
+            <SignatureSlot
+              role="principal"
+              label="Tanda Tangan Kepala Sekolah"
+              src={profile.principalSignatureDataUrl}
+              config={effectivePrincipalSigConfig}
+              heightClass={kwDensity.sigHeight}
+              maxWidthPx={135}
+              previewScale={previewScale}
+              editMode={signatureEditMode}
+              isSelected={activeSignatureRole === 'principal'}
+              onSelect={() => onSelectSignatureRole?.('principal')}
+              onChange={(next) => onUpdateSignatureConfig?.('principal', next)}
+            />
+            <div className="font-bold underline underline-offset-2 leading-tight">
+              {profile.principalName || '-'}
+            </div>
+            <div className="text-[0.9em]">NIP. {profile.principalNip || '-'}</div>
+          </div>
+
+          {/* Kolom 2: Bendahara BOSP */}
+          <div className="text-left">
+            <div>{kwitansi.treasurerHeading || '\u00A0'}</div>
+            <div>Bendahara BOSP</div>
+            <SignatureSlot
+              role="treasurer"
+              label="Tanda Tangan Bendahara BOSP"
+              src={profile.treasurerSignatureDataUrl}
+              config={effectiveTreasurerSigConfig}
+              heightClass={kwDensity.sigHeight}
+              maxWidthPx={135}
+              previewScale={previewScale}
+              editMode={signatureEditMode}
+              isSelected={activeSignatureRole === 'treasurer'}
+              onSelect={() => onSelectSignatureRole?.('treasurer')}
+              onChange={(next) => onUpdateSignatureConfig?.('treasurer', next)}
+            />
+            <div className="font-bold underline underline-offset-2 leading-tight">
+              {profile.treasurerName || '-'}
+            </div>
+            <div className="text-[0.9em]">NIP. {profile.treasurerNip || '-'}</div>
+          </div>
+
+          {/* Kolom 3: Penerima */}
+          <div className="text-left">
+            <div>{draft.placeAndDate || '-'}</div>
+            <div>{kwitansi.recipientHeading || 'Yang Menerima,'}</div>
+            <div
+              className={`${kwDensity.sigHeight} flex items-end justify-start py-0.5`}
+            >
+              {kwitansi.showMateraiBox && renderMateraiBox()}
+            </div>
+            <div className="font-bold underline underline-offset-2 leading-tight">
+              {recipientDisplayName}
+            </div>
+            {recipientDisplayNip && recipientDisplayNip !== '-' && (
+              <div className="text-[0.9em]">NIP/NUPTK. {recipientDisplayNip}</div>
+            )}
+          </div>
+        </div>
+      ) : kwitansi.signatureLayout === 'kepsek_penerima' ? (
+        <div
+          className={`grid grid-cols-2 gap-10 leading-snug ${kwDensity.sigText} ${kwDensity.sigMargin}`}
+        >
+          <div className="text-left pl-2">
+            <div>{kwitansi.principalHeading || '\u00A0'}</div>
+            <div>Kepala Sekolah</div>
+            <SignatureSlot
+              role="principal"
+              label="Tanda Tangan Kepala Sekolah"
+              src={profile.principalSignatureDataUrl}
+              config={effectivePrincipalSigConfig}
+              heightClass={kwDensity.sigHeight}
+              maxWidthPx={kwDensity.sigMaxWidth}
+              previewScale={previewScale}
+              editMode={signatureEditMode}
+              isSelected={activeSignatureRole === 'principal'}
+              onSelect={() => onSelectSignatureRole?.('principal')}
+              onChange={(next) => onUpdateSignatureConfig?.('principal', next)}
+            />
+            <div className="font-bold underline underline-offset-2">
+              {profile.principalName || '-'}
+            </div>
+            <div>NIP. {profile.principalNip || '-'}</div>
+          </div>
+
+          <div className="text-left pl-10">
+            <div>{draft.placeAndDate || '-'}</div>
+            <div>{kwitansi.recipientHeading || 'Yang Menerima,'}</div>
+            <div
+              className={`${kwDensity.sigHeight} flex items-end justify-start py-0.5`}
+            >
+              {kwitansi.showMateraiBox && renderMateraiBox()}
+            </div>
+            <div className="font-bold underline underline-offset-2">
+              {recipientDisplayName}
+            </div>
+            {recipientDisplayNip && recipientDisplayNip !== '-' && (
+              <div>NIP/NUPTK. {recipientDisplayNip}</div>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div
+          className={`grid grid-cols-2 gap-10 leading-snug ${kwDensity.sigText} ${kwDensity.sigMargin}`}
+        >
+          {/* Kolom Kiri: Mengetahui, Kepala Sekolah */}
+          <div className="text-left pl-2">
+            <div>{kwitansi.principalHeading || '\u00A0'}</div>
+            <div>Kepala Sekolah</div>
+            <SignatureSlot
+              role="principal"
+              label="Tanda Tangan Kepala Sekolah"
+              src={profile.principalSignatureDataUrl}
+              config={effectivePrincipalSigConfig}
+              heightClass={kwDensity.sigHeight}
+              maxWidthPx={kwDensity.sigMaxWidth}
+              previewScale={previewScale}
+              editMode={signatureEditMode}
+              isSelected={activeSignatureRole === 'principal'}
+              onSelect={() => onSelectSignatureRole?.('principal')}
+              onChange={(next) => onUpdateSignatureConfig?.('principal', next)}
+            />
+            <div className="font-bold underline underline-offset-2">
+              {profile.principalName || '-'}
+            </div>
+            <div>NIP. {profile.principalNip || '-'}</div>
+          </div>
+
+          {/* Kolom Kanan: Tempat & Tanggal, Bendahara BOSP */}
+          <div className="text-left pl-10">
+            <div>{draft.placeAndDate || '-'}</div>
+            <div>
+              {kwitansi.treasurerHeading.trim()
+                ? `${kwitansi.treasurerHeading.trim()} Bendahara BOSP`
+                : 'Bendahara BOSP'}
+            </div>
+            <div className="flex items-end">
+              {kwitansi.showMateraiBox && (
+                <div className="pb-1">{renderMateraiBox()}</div>
+              )}
+              <div className="flex-1 min-w-0">
+                <SignatureSlot
+                  role="treasurer"
+                  label="Tanda Tangan Bendahara BOSP"
+                  src={profile.treasurerSignatureDataUrl}
+                  config={effectiveTreasurerSigConfig}
+                  heightClass={kwDensity.sigHeight}
+                  maxWidthPx={kwDensity.sigMaxWidth}
+                  previewScale={previewScale}
+                  editMode={signatureEditMode}
+                  isSelected={activeSignatureRole === 'treasurer'}
+                  onSelect={() => onSelectSignatureRole?.('treasurer')}
+                  onChange={(next) => onUpdateSignatureConfig?.('treasurer', next)}
+                />
+              </div>
+            </div>
+            <div className="font-bold underline underline-offset-2">
+              {profile.treasurerName || '-'}
+            </div>
+            <div>NIP. {profile.treasurerNip || '-'}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -223,6 +707,8 @@ export default function DocumentPreview({
       <article
         aria-label="Dokumen 1: Kwitansi Pengeluaran"
         className={`a4-sheet ${paperClass} ${
+          isKwitansiCompact ? 'kwitansi-compact' : ''
+        } ${
           printScope === 'both' ||
           (printScope === 'kwitansi' && shouldRenderAttachments)
             ? 'print-page-break'
@@ -231,124 +717,23 @@ export default function DocumentPreview({
           printScope === 'lampiran' ? 'no-print' : ''
         } flex flex-col justify-between text-black ${fontClass}`}
       >
-        <div>
-          {/* Pojok Kiri Atas: Tanpa Kop Surat 3 Baris & Tanpa Logo (Hanya Nama Sekolah) */}
-          <div className="text-left leading-snug mb-8">
-            <div className="text-[11pt] font-bold uppercase tracking-wide">
-              {profile.schoolName || 'SD NEGERI TAMBAKAN I'}
-            </div>
+        {isKwitansiFramed ? (
+          <div className="border-2 border-black p-[3px]">
+            <div className="border border-black p-6 sm:p-7">{kwitansiBody}</div>
           </div>
+        ) : isKwitansiCompact ? (
+          <div className="border border-black/80 px-6 py-5">{kwitansiBody}</div>
+        ) : (
+          kwitansiBody
+        )}
 
-          {/* Judul Kwitansi */}
-          <h2 className="text-center text-[15pt] font-bold uppercase underline underline-offset-4 tracking-wider mb-8">
-            KWITANSI PENGELUARAN
-          </h2>
-
-          {/* Rincian Sejajar Titik Dua */}
-          <table className="w-full border-collapse text-[11pt] leading-relaxed mb-8">
-            <tbody>
-              <tr>
-                <td className="w-[185px] py-1.5 align-top whitespace-nowrap">
-                  Kode Kegiatan ARKAS
-                </td>
-                <td className="w-[18px] py-1.5 align-top text-center">:</td>
-                <td className="py-1.5 align-top">{displayArkas}</td>
-              </tr>
-              <tr>
-                <td className="py-1.5 align-top whitespace-nowrap">
-                  Kode Rekening Belanja
-                </td>
-                <td className="py-1.5 align-top text-center">:</td>
-                <td className="py-1.5 align-top">{displayAccount}</td>
-              </tr>
-              <tr>
-                <td className="py-1.5 align-top whitespace-nowrap">
-                  Sudah Terima Dari
-                </td>
-                <td className="py-1.5 align-top text-center">:</td>
-                <td className="py-1.5 align-top">
-                  Bendahara BOSP {profile.schoolName || 'SD NEGERI TAMBAKAN I'}
-                </td>
-              </tr>
-              <tr>
-                <td className="py-1.5 align-top whitespace-nowrap">Uang Sejumlah</td>
-                <td className="py-1.5 align-top text-center">:</td>
-                <td className="py-1.5 align-top font-bold italic">
-                  # {terbilangText} #
-                </td>
-              </tr>
-              <tr>
-                <td className="py-1.5 align-top whitespace-nowrap">
-                  Untuk Pembayaran
-                </td>
-                <td className="py-1.5 align-top text-center">:</td>
-                <td className="py-1.5 align-top">
-                  {draft.paymentDescription || '-'}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* Kotak Nominal Berbingkai Hitam Tegas */}
-          <div className="mb-12">
-            <div className="inline-block border-2 border-black px-6 py-2 text-[13pt] font-bold tabular-nums">
-              {formatRupiah(totalNet, true)}
-            </div>
+        {kwitansi.showCutLine && (
+          <div className="mt-6 flex items-center gap-2 text-[8pt] text-slate-500">
+            <Scissors className="w-3.5 h-3.5 shrink-0" />
+            <div className="flex-1 border-t border-dashed border-slate-500" />
+            <span className="italic shrink-0">Potong di sini</span>
           </div>
-
-          {/* Susunan Tanda Tangan (Kepala Sekolah Kiri, Bendahara Kanan) */}
-          <div
-            className={`grid grid-cols-2 gap-10 text-[11pt] leading-snug ${
-              paperSize === 'f4' ? 'mt-8' : 'mt-4'
-            }`}
-          >
-            {/* Kolom Kiri: Mengetahui, Kepala Sekolah */}
-            <div className="text-left pl-2">
-              <div>Mengetahui,</div>
-              <div>Kepala Sekolah</div>
-              <SignatureSlot
-                role="principal"
-                label="Tanda Tangan Kepala Sekolah"
-                src={profile.principalSignatureDataUrl}
-                config={effectivePrincipalSigConfig}
-                heightClass={paperSize === 'f4' ? 'h-24' : 'h-20'}
-                maxWidthPx={190}
-                previewScale={previewScale}
-                editMode={signatureEditMode}
-                isSelected={activeSignatureRole === 'principal'}
-                onSelect={() => onSelectSignatureRole?.('principal')}
-                onChange={(next) => onUpdateSignatureConfig?.('principal', next)}
-              />
-              <div className="font-bold underline underline-offset-2">
-                {profile.principalName || '-'}
-              </div>
-              <div>NIP. {profile.principalNip || '-'}</div>
-            </div>
-
-            {/* Kolom Kanan: Tempat & Tanggal, Bendahara BOSP */}
-            <div className="text-left pl-10">
-              <div>{draft.placeAndDate || '-'}</div>
-              <div>Bendahara BOSP</div>
-              <SignatureSlot
-                role="treasurer"
-                label="Tanda Tangan Bendahara BOSP"
-                src={profile.treasurerSignatureDataUrl}
-                config={effectiveTreasurerSigConfig}
-                heightClass={paperSize === 'f4' ? 'h-24' : 'h-20'}
-                maxWidthPx={190}
-                previewScale={previewScale}
-                editMode={signatureEditMode}
-                isSelected={activeSignatureRole === 'treasurer'}
-                onSelect={() => onSelectSignatureRole?.('treasurer')}
-                onChange={(next) => onUpdateSignatureConfig?.('treasurer', next)}
-              />
-              <div className="font-bold underline underline-offset-2">
-                {profile.treasurerName || '-'}
-              </div>
-              <div>NIP. {profile.treasurerNip || '-'}</div>
-            </div>
-          </div>
-        </div>
+        )}
       </article>
 
       {/* DOKUMEN 2: LAMPIRAN DAFTAR PENERIMA (HALAMAN 2 - PAGE BREAK) */}
@@ -362,65 +747,7 @@ export default function DocumentPreview({
       >
         <div>
           {/* Kop Surat 3 Baris + Alamat + 2 Logo dengan Garis Bawah Ganda Tebal-Tipis */}
-          <header className="pb-2 mb-4 border-b-[3px] border-black relative">
-            <div className="grid grid-cols-[72px_1fr_72px] items-center gap-3 pb-2">
-              <div className="flex items-center justify-start h-[72px]">
-                {profile.logoLeftDataUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={profile.logoLeftDataUrl}
-                    alt="Logo Kiri Pemda"
-                    referrerPolicy="no-referrer"
-                    className="max-h-[72px] max-w-[72px] w-auto h-auto object-contain"
-                  />
-                ) : null}
-              </div>
-
-              <div className="text-center leading-tight">
-                <div
-                  className={`uppercase font-bold tracking-wide ${getLetterheadPrintClass(
-                    profile.letterheadSize1,
-                    DEFAULT_LETTERHEAD_SIZES.line1
-                  )}`}
-                >
-                  {profile.letterheadLine1 || 'PEMERINTAH KABUPATEN SUBANG'}
-                </div>
-                <div
-                  className={`uppercase font-bold tracking-wide ${getLetterheadPrintClass(
-                    profile.letterheadSize2,
-                    DEFAULT_LETTERHEAD_SIZES.line2
-                  )}`}
-                >
-                  {profile.letterheadLine2 || 'DINAS PENDIDIKAN DAN KEBUDAYAAN'}
-                </div>
-                <div
-                  className={`uppercase font-bold tracking-wider mt-0.5 ${getLetterheadPrintClass(
-                    profile.letterheadSize3,
-                    DEFAULT_LETTERHEAD_SIZES.line3
-                  )}`}
-                >
-                  {profile.letterheadLine3 || 'SD NEGERI TAMBAKAN I'}
-                </div>
-                <div className="text-[9pt] font-normal mt-1 leading-snug">
-                  {profile.addressRegion || 'Kecamatan Jalancagak, Kabupaten Subang'}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end h-[72px]">
-                {profile.logoRightDataUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={profile.logoRightDataUrl}
-                    alt="Logo Kanan Sekolah"
-                    referrerPolicy="no-referrer"
-                    className="max-h-[72px] max-w-[72px] w-auto h-auto object-contain"
-                  />
-                ) : null}
-              </div>
-            </div>
-            {/* Garis tipis kedua membentuk garis ganda tebal-tipis */}
-            <div className="border-b border-black -mb-[6px]" />
-          </header>
+          {renderLetterhead(false)}
 
           {/* Judul Lampiran */}
           <h2 className="text-center text-[11pt] font-bold uppercase leading-snug mt-4 mb-4">

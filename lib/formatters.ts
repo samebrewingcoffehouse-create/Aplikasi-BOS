@@ -1,6 +1,11 @@
 import {
   ArchivedSpjReport,
   ComputedLineItem,
+  KwitansiConfig,
+  KwitansiDensity,
+  KwitansiHeaderMode,
+  KwitansiSignatureLayout,
+  KwitansiStyle,
   ReportLineItem,
   SignatureTransform,
   SpjReportDraft,
@@ -498,6 +503,118 @@ export function normalizeSignatureConfig(
     offsetX: Math.round(clampNumber(raw?.offsetX, -100, 100, 0)),
     offsetY: Math.round(clampNumber(raw?.offsetY, -80, 80, 0)),
   };
+}
+
+export const KWITANSI_TITLE_PRESETS = [
+  'KWITANSI PENGELUARAN',
+  'KWITANSI',
+  'BUKTI PENGELUARAN KAS',
+] as const;
+
+export const DEFAULT_KWITANSI_CONFIG: KwitansiConfig = {
+  title: 'KWITANSI PENGELUARAN',
+  receiptNumber: '',
+  style: 'standard',
+  headerMode: 'school_only',
+  density: 'normal',
+  signatureLayout: 'kepsek_bendahara',
+  customReceivedFrom: '',
+  principalHeading: 'Mengetahui,',
+  treasurerHeading: '',
+  recipientHeading: 'Yang Menerima,',
+  customRecipientName: '',
+  customRecipientNip: '',
+  showArkasCode: true,
+  showAccountCode: true,
+  showFiscalMeta: false,
+  showTaxBreakdown: false,
+  showMateraiBox: false,
+  showCutLine: false,
+};
+
+export const STORAGE_KEY_KWITANSI_DEFAULTS = 'bosp_kwitansi_defaults_v1';
+
+export function normalizeKwitansiConfig(
+  raw?: Partial<KwitansiConfig> | null
+): KwitansiConfig {
+  const validStyle = (v: unknown): KwitansiStyle =>
+    v === 'framed' || v === 'compact' ? v : 'standard';
+  const validHeader = (v: unknown): KwitansiHeaderMode =>
+    v === 'letterhead' ? 'letterhead' : 'school_only';
+  const validDensity = (v: unknown): KwitansiDensity =>
+    v === 'compact' || v === 'spacious' ? v : 'normal';
+  const validSigLayout = (v: unknown): KwitansiSignatureLayout =>
+    v === 'three_columns' || v === 'kepsek_penerima' ? v : 'kepsek_bendahara';
+
+  const cleanStr = (v: unknown, maxLen: number, fallback: string): string =>
+    typeof v === 'string' ? v.slice(0, maxLen) : fallback;
+
+  return {
+    title: cleanStr(raw?.title, 100, DEFAULT_KWITANSI_CONFIG.title),
+    receiptNumber: cleanStr(raw?.receiptNumber, 80, ''),
+    style: validStyle(raw?.style),
+    headerMode: validHeader(raw?.headerMode),
+    density: validDensity(raw?.density),
+    signatureLayout: validSigLayout(raw?.signatureLayout),
+    customReceivedFrom: cleanStr(raw?.customReceivedFrom, 200, ''),
+    principalHeading: cleanStr(
+      raw?.principalHeading,
+      80,
+      DEFAULT_KWITANSI_CONFIG.principalHeading
+    ),
+    treasurerHeading: cleanStr(raw?.treasurerHeading, 80, ''),
+    recipientHeading: cleanStr(
+      raw?.recipientHeading,
+      80,
+      DEFAULT_KWITANSI_CONFIG.recipientHeading
+    ),
+    customRecipientName: cleanStr(raw?.customRecipientName, 150, ''),
+    customRecipientNip: cleanStr(raw?.customRecipientNip, 80, ''),
+    showArkasCode:
+      typeof raw?.showArkasCode === 'boolean' ? raw.showArkasCode : true,
+    showAccountCode:
+      typeof raw?.showAccountCode === 'boolean' ? raw.showAccountCode : true,
+    showFiscalMeta:
+      typeof raw?.showFiscalMeta === 'boolean' ? raw.showFiscalMeta : false,
+    showTaxBreakdown:
+      typeof raw?.showTaxBreakdown === 'boolean' ? raw.showTaxBreakdown : false,
+    showMateraiBox:
+      typeof raw?.showMateraiBox === 'boolean' ? raw.showMateraiBox : false,
+    showCutLine:
+      typeof raw?.showCutLine === 'boolean' ? raw.showCutLine : false,
+  };
+}
+
+export function readStoredKwitansiDefaults(): KwitansiConfig | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY_KWITANSI_DEFAULTS);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<KwitansiConfig>;
+    return normalizeKwitansiConfig(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStoredKwitansiDefaults(config: KwitansiConfig): void {
+  if (typeof window === 'undefined') return;
+  try {
+    // Store layout/style defaults without per-receipt number or custom payer/recipient override
+    const template: KwitansiConfig = {
+      ...normalizeKwitansiConfig(config),
+      receiptNumber: '',
+      customReceivedFrom: '',
+      customRecipientName: '',
+      customRecipientNip: '',
+    };
+    window.localStorage.setItem(
+      STORAGE_KEY_KWITANSI_DEFAULTS,
+      JSON.stringify(template)
+    );
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export const LETTERHEAD_FONT_SIZES = [

@@ -299,11 +299,11 @@ export default function Tab3MasterRecipients({
   });
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[380px_minmax(0,1fr)] gap-6 items-start">
+    <div className="grid grid-cols-1 xl:grid-cols-[380px_minmax(0,1fr)] gap-5 items-start">
       {/* Kolom Kiri: Form Tambah Satuan, Form Upload, dan Form Download */}
       <div className="space-y-5">
         {/* 1. Form CRUD Master Penerima */}
-        <section className="bg-white border border-slate-200/90 rounded-lg p-5">
+        <section className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 mb-4">
             <div>
               <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
@@ -422,7 +422,7 @@ export default function Tab3MasterRecipients({
         </section>
 
         {/* 2. Form Upload Master Penerima */}
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
+        <section className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-3.5 border-b border-slate-200 mb-4">
             <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Upload className="w-4 h-4 text-blue-700" />
@@ -535,7 +535,7 @@ export default function Tab3MasterRecipients({
         </section>
 
         {/* 3. Form Download Master Penerima */}
-        <section className="bg-white border border-slate-200 rounded-lg p-5">
+        <section className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-3.5 border-b border-slate-200 mb-4">
             <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Download className="w-4 h-4 text-blue-700" />
@@ -656,7 +656,7 @@ export default function Tab3MasterRecipients({
       </div>
 
       {/* Tabel Master Penerima */}
-      <section className="bg-white border border-slate-200/90 rounded-lg overflow-hidden">
+      <section className="bg-white border border-slate-200/80 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="p-4 border-b border-slate-200 space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
