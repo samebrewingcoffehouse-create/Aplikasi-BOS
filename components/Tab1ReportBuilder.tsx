@@ -13,6 +13,7 @@ import {
   FileText,
   History,
   Image as ImageIcon,
+  LayoutList,
   Loader2,
   Paperclip,
   PenTool,
@@ -122,6 +123,9 @@ export default function Tab1ReportBuilder({
   const [layoutMode, setLayoutMode] = useState<'split' | 'input' | 'preview'>(
     'split'
   );
+  const [inputSection, setInputSection] = useState<
+    'kegiatan' | 'penerima' | 'lampiran' | 'all'
+  >('kegiatan');
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showPrintModal, setShowPrintModal] = useState(false);
   const [showSaveModal, setShowSaveModal] = useState(false);
@@ -530,109 +534,273 @@ export default function Tab1ReportBuilder({
 
   return (
     <>
-      {/* Toolbar Mode Tampilan Fleksibel */}
-      <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-3">
-        <div
-          role="group"
-          aria-label="Mode tampilan ruang kerja"
-          className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200/80 rounded-xl shadow-xs"
-        >
-          {(
-            [
-              { id: 'split', label: 'Split', icon: Columns2 },
-              { id: 'input', label: 'Fokus Input', icon: FileText },
-              { id: 'preview', label: 'Fokus Pratinjau', icon: Eye },
-            ] as const
-          ).map((mode) => {
-            const isActive = layoutMode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                onClick={() => setLayoutMode(mode.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                  isActive
-                    ? 'bg-blue-700 text-white'
-                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                }`}
-              >
-                <mode.icon className="w-3.5 h-3.5 shrink-0" />
-                {mode.label}
-              </button>
-            );
-          })}
-        </div>
+      {/* Toolbar Gabungan Fleksibel & Ringkas */}
+      <div className="no-print mb-3 px-2.5 py-2 bg-white border border-slate-200/80 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <div
+            role="group"
+            aria-label="Mode tampilan ruang kerja"
+            className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200/80 rounded-lg"
+          >
+            {(
+              [
+                { id: 'split', label: 'Split', icon: Columns2 },
+                { id: 'input', label: 'Input', icon: FileText },
+                { id: 'preview', label: 'Pratinjau', icon: Eye },
+              ] as const
+            ).map((mode) => {
+              const isActive = layoutMode === mode.id;
+              return (
+                <button
+                  key={mode.id}
+                  type="button"
+                  onClick={() => setLayoutMode(mode.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'bg-blue-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-white/70'
+                  }`}
+                >
+                  <mode.icon className="w-3.5 h-3.5 shrink-0" />
+                  {mode.label}
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="hidden sm:inline text-xs text-slate-500 tabular-nums">
-            {draft.items.length} baris penerima · Total{' '}
+          <span className="hidden md:inline-flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums whitespace-nowrap">
+            <span>{draft.items.length} baris</span>
+            <span aria-hidden="true">·</span>
             <strong className="font-mono text-slate-800">
               {formatRupiah(totalNet)}
             </strong>
           </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div
+            role="group"
+            aria-label="Pilih ukuran kertas"
+            className="inline-flex items-center bg-slate-100 p-0.5 rounded-md border border-slate-200/80"
+          >
+            {(
+              [
+                { value: 'a4', label: 'A4' },
+                { value: 'f4', label: 'F4' },
+              ] as { value: PrintPaperSize; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => onChangePaperSize(opt.value)}
+                className={`px-2 py-1 text-[11px] font-semibold rounded transition-colors ${
+                  paperSize === opt.value
+                    ? 'bg-white text-blue-700 shadow-xs border border-slate-200/80'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-md border border-slate-200/80">
+            <button
+              type="button"
+              onClick={() =>
+                setPreviewScale((s) =>
+                  Math.max(0.5, Number((s - 0.1).toFixed(2)))
+                )
+              }
+              aria-label="Perkecil pratinjau"
+              className="p-1 text-slate-600 hover:text-slate-900 rounded hover:bg-white/70 transition-colors"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewScale(0.85)}
+              title="Reset zoom ke 85%"
+              className="px-1.5 py-0.5 text-[11px] font-mono tabular-nums text-slate-700 hover:text-blue-700 rounded transition-colors"
+            >
+              {Math.round(previewScale * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setPreviewScale((s) =>
+                  Math.min(1.2, Number((s + 0.1).toFixed(2)))
+                )
+              }
+              aria-label="Perbesar pratinjau"
+              className="p-1 text-slate-600 hover:text-slate-900 rounded hover:bg-white/70 transition-colors"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (layoutMode === 'input') setLayoutMode('preview');
+              setShowKwitansiPanel((open) => !open);
+              setShowSignaturePanel(false);
+            }}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+              showKwitansiPanel
+                ? 'text-blue-700 bg-blue-50 border-blue-300'
+                : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Atur Kwitansi
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (layoutMode === 'input') setLayoutMode('preview');
+              setShowSignaturePanel((open) => !open);
+              setShowKwitansiPanel(false);
+            }}
+            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
+              showSignaturePanel
+                ? 'text-blue-700 bg-blue-50 border-blue-300'
+                : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <PenTool className="w-3.5 h-3.5" />
+            Atur TTD
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenPrintOptions}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Cetak PDF
+          </button>
         </div>
       </div>
 
       <div
         className={
           layoutMode === 'split'
-            ? 'grid grid-cols-1 xl:grid-cols-[410px_minmax(0,1fr)] 2xl:grid-cols-[460px_minmax(0,1fr)] gap-5 items-start print:block'
+            ? 'grid grid-cols-1 xl:grid-cols-[380px_minmax(0,1fr)] 2xl:grid-cols-[430px_minmax(0,1fr)] gap-3.5 items-start print:block'
             : 'block'
         }
       >
-        {/* Kolom Kiri: Panel Input Laporan */}
+        {/* Kolom Kiri: Panel Input Laporan (Ringkas & Bertab) */}
         <section
-          className={`no-print bg-white border border-slate-200/80 rounded-xl p-5 sm:p-6 space-y-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${
+          className={`no-print bg-white border border-slate-200/80 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col overflow-hidden ${
             layoutMode === 'preview'
               ? 'hidden'
               : layoutMode === 'input'
                 ? 'max-w-4xl mx-auto'
-                : ''
+                : 'xl:max-h-[calc(100vh-118px)]'
           }`}
         >
-          <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-200/80">
-            <div>
-              <h1 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
-                <FileText className="w-4 h-4 text-blue-700 shrink-0" />
-                Input Laporan SPJ BOSP
-              </h1>
-              <p className="text-xs text-slate-500 mt-1">
-                Pilih master kegiatan dan penerima untuk menyusun 2 dokumen siap cetak.
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+          {/* Header Panel Input */}
+          <div className="px-3.5 py-2.5 border-b border-slate-200/80 flex items-center justify-between gap-2 shrink-0 bg-white">
+            <h1 className="font-display text-sm font-bold text-slate-900 flex items-center gap-1.5 truncate">
+              <FileText className="w-4 h-4 text-blue-700 shrink-0" />
+              <span className="truncate">Input Laporan SPJ</span>
+            </h1>
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setShowHistoryModal(true)}
                 title="Lihat laporan yang pernah disimpan"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap"
               >
-                <History className="w-3.5 h-3.5 text-slate-500" />
+                <History className="w-3 h-3 text-slate-500" />
                 Riwayat ({archives.length})
               </button>
               <button
                 type="button"
                 onClick={onResetDraft}
                 title="Buat draft laporan baru"
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-50 border border-slate-200 rounded-md hover:bg-slate-100 transition-colors whitespace-nowrap"
               >
-                <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                <RotateCcw className="w-3 h-3 text-slate-500" />
                 Reset
               </button>
             </div>
           </div>
 
-          {/* Bagian A: Kegiatan ARKAS & Metadata Laporan */}
-          <div className="space-y-4">
-            <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
-              <ClipboardList className="w-4 h-4 text-blue-700 shrink-0" />
-              Data Kegiatan &amp; Anggaran
-            </h2>
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                Pilih Kegiatan ARKAS (Master Data)
-              </label>
-              <select
+          {/* Sub-Tab Ringkas Input */}
+          <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/70 flex items-center gap-1 shrink-0">
+            <div className="flex-1 grid grid-cols-3 gap-1">
+              {(
+                [
+                  { id: 'kegiatan', label: 'Kegiatan' },
+                  { id: 'penerima', label: `Penerima (${draft.items.length})` },
+                  {
+                    id: 'lampiran',
+                    label: `Lampiran (${attachments.length})`,
+                  },
+                ] as const
+              ).map((tab) => {
+                const isActive = inputSection === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setInputSection(tab.id)}
+                    className={`px-2 py-1.5 text-[11px] font-semibold rounded-md transition-colors truncate ${
+                      isActive
+                        ? 'bg-white text-blue-700 border border-blue-200 shadow-xs'
+                        : 'text-slate-600 border border-transparent hover:text-slate-900 hover:bg-white/60'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setInputSection((prev) =>
+                  prev === 'all' ? 'kegiatan' : 'all'
+                )
+              }
+              title={
+                inputSection === 'all'
+                  ? 'Kembali ke tampilan bertab'
+                  : 'Tampilkan semua bagian sekaligus'
+              }
+              aria-label="Tampilkan semua bagian formulir"
+              className={`p-1.5 rounded-md border transition-colors shrink-0 ${
+                inputSection === 'all'
+                  ? 'bg-blue-700 text-white border-blue-700'
+                  : 'bg-white text-slate-600 border-slate-200 hover:text-slate-900 hover:bg-slate-100'
+              }`}
+            >
+              <LayoutList className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* Body Panel Input (Scroll Mandiri) */}
+          <div className="flex-1 overflow-y-auto modern-scroll p-3.5 space-y-4">
+            {/* Bagian A: Kegiatan ARKAS & Metadata Laporan */}
+            <div
+              className={
+                inputSection === 'kegiatan' || inputSection === 'all'
+                  ? 'space-y-3'
+                  : 'hidden'
+              }
+            >
+              <h2 className="font-display text-xs font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
+                <ClipboardList className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                Data Kegiatan &amp; Anggaran
+              </h2>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                  Pilih Kegiatan ARKAS (Master Data)
+                </label>
+                <select
                 value={draft.activityId}
                 onChange={(e) => handleSelectActivity(e.target.value)}
                 className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600"
@@ -894,11 +1062,17 @@ export default function Tab1ReportBuilder({
           </div>
 
           {/* Bagian B: Daftar Penerima Transaksi */}
-          <div className="pt-4 border-t border-slate-200 space-y-3">
+          <div
+            className={
+              inputSection === 'penerima' || inputSection === 'all'
+                ? `${inputSection === 'all' ? 'pt-3.5 border-t border-slate-200 ' : ''}space-y-2.5`
+                : 'hidden'
+            }
+          >
             <div className="flex items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-blue-700 shrink-0" />
+                <h2 className="font-display text-xs font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-blue-700 shrink-0" />
                   Daftar Penerima Transaksi
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -933,11 +1107,11 @@ export default function Tab1ReportBuilder({
                 </button>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-2.5">
                 {computedItems.map((item, idx) => (
                   <div
                     key={item.id}
-                    className="border border-slate-200/90 rounded-md p-3.5 bg-slate-50/70 space-y-3"
+                    className="border border-slate-200/90 rounded-lg p-3 bg-slate-50/70 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 tabular-nums">
@@ -1117,11 +1291,17 @@ export default function Tab1ReportBuilder({
           </div>
 
           {/* Bagian C: Upload Lampiran Bukti Pendukung */}
-          <div className="pt-4 border-t border-slate-200 space-y-3">
+          <div
+            className={
+              inputSection === 'lampiran' || inputSection === 'all'
+                ? `${inputSection === 'all' ? 'pt-3.5 border-t border-slate-200 ' : ''}space-y-2.5`
+                : 'hidden'
+            }
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
-                  <Paperclip className="w-4 h-4 text-blue-700 shrink-0" />
+                <h2 className="font-display text-xs font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
+                  <Paperclip className="w-3.5 h-3.5 text-blue-700 shrink-0" />
                   Upload Lampiran Bukti
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
@@ -1184,7 +1364,7 @@ export default function Tab1ReportBuilder({
                   attachmentInputRef.current?.click();
                 }
               }}
-              className={`border border-dashed rounded-md px-4 py-4 text-center cursor-pointer transition-colors ${
+              className={`border border-dashed rounded-lg px-3 py-3 text-center cursor-pointer transition-colors ${
                 isDraggingAttachment
                   ? 'border-blue-600 bg-blue-50/70'
                   : 'border-slate-300 bg-slate-50/60 hover:border-blue-400 hover:bg-blue-50/30'
@@ -1312,10 +1492,10 @@ export default function Tab1ReportBuilder({
           </div>
 
           {/* Ringkasan Kalkulasi Otomatis & Terbilang */}
-          <div className="pt-4 border-t border-slate-200 space-y-2.5 text-sm">
-            <h2 className="font-display text-xs font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
+          <div className="pt-3 border-t border-slate-200 space-y-1.5 text-xs">
+            <h2 className="font-display text-[11px] font-semibold uppercase tracking-wide text-slate-500 flex items-center gap-1.5">
               <Calculator className="w-3.5 h-3.5 text-blue-700" />
-              Ringkasan Kalkulasi Otomatis
+              Ringkasan Kalkulasi
             </h2>
             <div className="flex items-center justify-between text-slate-600">
               <span>Jumlah Bruto</span>
@@ -1337,174 +1517,64 @@ export default function Tab1ReportBuilder({
                 {formatRupiah(totalPph21)}
               </span>
             </div>
-            <div className="flex items-center justify-between pt-2 border-t border-slate-200">
-              <span className="font-semibold text-slate-900">
-                Jumlah Total Diterima
-              </span>
-              <span className="font-mono tabular-nums text-base font-bold text-blue-700">
-                {formatRupiah(totalNet)}
-              </span>
-            </div>
-            <div className="bg-slate-50 border border-slate-200 rounded-md p-2.5 text-xs text-slate-700">
+            <div className="bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5 text-[11px] text-slate-700">
               <span className="font-medium text-slate-500">Terbilang: </span>
               <span className="italic font-semibold text-slate-900">
                 {terbilangText}
               </span>
             </div>
           </div>
-
-          {/* Tombol Aksi Utama */}
-          <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
-            <button
-              type="button"
-              disabled={isSavingArchive || draft.items.length === 0}
-              onClick={handleClickSave}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md hover:bg-blue-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
-            >
-              <Save className="w-4 h-4" />
-              {isSavingArchive
-                ? 'Menyimpan...'
-                : matchingSameMonthArchive
-                  ? 'Simpan / Perbarui Laporan'
-                  : isCloudConnected
-                    ? 'Simpan Laporan ke Cloud'
-                    : 'Simpan Laporan'}
-            </button>
-            <button
-              type="button"
-              onClick={handleOpenPrintOptions}
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors whitespace-nowrap"
-            >
-              <Printer className="w-4 h-4" />
-              Cetak / Simpan PDF
-            </button>
           </div>
-        </section>
 
-        {/* Kolom Kanan: Pratinjau 2 Dokumen */}
-        <section
-          className={`min-w-0 ${
-            layoutMode === 'input' ? 'hidden print:block' : 'block'
-          }`}
-        >
-          {/* Toolbar Pratinjau (disembunyikan saat cetak) */}
-          <div className="no-print flex flex-wrap items-center justify-between gap-3 mb-3 px-4 py-3 bg-white border border-slate-200/80 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-              <Eye className="w-4 h-4 text-blue-700 shrink-0" />
-              <span className="font-semibold text-slate-900">
-                Pratinjau Kertas{' '}
-                {paperSize === 'f4' ? 'F4 (215×330 mm)' : 'A4 (210×297 mm)'}
+          {/* Footer Tetap Panel Input */}
+          <div className="shrink-0 px-3.5 py-2.5 border-t border-slate-200/80 bg-slate-50/90 space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-slate-600">
+                Total Diterima
               </span>
-              <span aria-hidden="true">·</span>
-              <span>Halaman 1: Kwitansi Pengeluaran</span>
-              <span aria-hidden="true">·</span>
-              <span>Halaman 2: Lampiran Penerima</span>
+              <span className="font-mono tabular-nums text-sm font-bold text-blue-700">
+                {formatRupiah(totalNet)}
+              </span>
             </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Pilih ukuran kertas"
-                className="inline-flex items-center bg-slate-100 p-1 rounded-md border border-slate-200"
-              >
-                {(
-                  [
-                    { value: 'a4', label: 'A4' },
-                    { value: 'f4', label: 'F4' },
-                  ] as { value: PrintPaperSize; label: string }[]
-                ).map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => onChangePaperSize(opt.value)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded transition-colors ${
-                      paperSize === opt.value
-                        ? 'bg-white text-blue-700 shadow-xs border border-slate-200'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              <div className="inline-flex items-center gap-0.5 bg-slate-100 p-1 rounded-lg border border-slate-200/80">
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPreviewScale((s) =>
-                      Math.max(0.5, Number((s - 0.1).toFixed(2)))
-                    )
-                  }
-                  aria-label="Perkecil pratinjau"
-                  className="p-1 text-slate-600 hover:text-slate-900 rounded-md hover:bg-white/70 transition-colors"
-                >
-                  <ZoomOut className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewScale(0.85)}
-                  title="Reset zoom ke 85%"
-                  className="px-2 py-0.5 text-xs font-mono tabular-nums text-slate-700 hover:text-blue-700 rounded-md transition-colors"
-                >
-                  {Math.round(previewScale * 100)}%
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setPreviewScale((s) =>
-                      Math.min(1.2, Number((s + 0.1).toFixed(2)))
-                    )
-                  }
-                  aria-label="Perbesar pratinjau"
-                  className="p-1 text-slate-600 hover:text-slate-900 rounded-md hover:bg-white/70 transition-colors"
-                >
-                  <ZoomIn className="w-3.5 h-3.5" />
-                </button>
-              </div>
+            <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  setShowKwitansiPanel((open) => !open);
-                  setShowSignaturePanel(false);
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
-                  showKwitansiPanel
-                    ? 'text-blue-700 bg-blue-50 border-blue-300'
-                    : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
-                }`}
+                disabled={isSavingArchive || draft.items.length === 0}
+                onClick={handleClickSave}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors whitespace-nowrap"
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" />
-                Atur Kwitansi
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowSignaturePanel((open) => !open);
-                  setShowKwitansiPanel(false);
-                }}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors whitespace-nowrap shrink-0 ${
-                  showSignaturePanel
-                    ? 'text-blue-700 bg-blue-50 border-blue-300'
-                    : 'text-slate-700 bg-white border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <PenTool className="w-3.5 h-3.5" />
-                Atur TTD
+                <Save className="w-3.5 h-3.5" />
+                {isSavingArchive
+                  ? 'Menyimpan...'
+                  : matchingSameMonthArchive
+                    ? 'Perbarui'
+                    : isCloudConnected
+                      ? 'Simpan Cloud'
+                      : 'Simpan'}
               </button>
               <button
                 type="button"
                 onClick={handleOpenPrintOptions}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors whitespace-nowrap shrink-0"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-lg hover:bg-blue-800 transition-colors whitespace-nowrap"
               >
                 <Printer className="w-3.5 h-3.5" />
                 Cetak PDF
               </button>
             </div>
           </div>
+        </section>
 
+        {/* Kolom Kanan: Pratinjau 2 Dokumen */}
+        <section
+          className={`min-w-0 ${
+            layoutMode === 'input'
+              ? 'hidden print:block'
+              : 'block xl:max-h-[calc(100vh-118px)] xl:overflow-y-auto modern-scroll print:max-h-none print:overflow-visible print:block'
+          }`}
+        >
           {/* Panel Pengaturan Fleksibel Kwitansi Pengeluaran */}
           {showKwitansiPanel && (
-            <div className="no-print mb-3 bg-white border border-blue-200 rounded-xl p-4 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="no-print mb-2.5 bg-white border border-blue-200 rounded-xl p-3 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
                   <SlidersHorizontal className="w-4 h-4 text-blue-700 shrink-0" />
@@ -1887,7 +1957,7 @@ export default function Tab1ReportBuilder({
 
           {/* Panel Pengaturan Tanda Tangan Langsung di Pratinjau */}
           {showSignaturePanel && (
-            <div className="no-print mb-3 bg-white border border-blue-200 rounded-lg p-4 space-y-4">
+            <div className="no-print mb-2.5 bg-white border border-blue-200 rounded-xl p-3 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
                   <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
@@ -2119,7 +2189,7 @@ export default function Tab1ReportBuilder({
           )}
 
           {/* Kanvas Kertas Pratinjau */}
-          <div className="bg-slate-200/60 border border-slate-200/90 rounded-xl p-4 sm:p-6 overflow-x-auto modern-scroll print:bg-transparent print:border-none print:p-0 print:overflow-visible">
+          <div className="bg-slate-200/60 border border-slate-200/90 rounded-xl p-3 sm:p-4 overflow-x-auto modern-scroll print:bg-transparent print:border-none print:p-0 print:overflow-visible">
             <DocumentPreview
               profile={profile}
               draft={draft}

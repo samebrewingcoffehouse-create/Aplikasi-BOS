@@ -136,21 +136,21 @@ export default function Tab4SchoolProfile({
   };
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-5 items-start">
+    <div className="grid grid-cols-1 xl:grid-cols-[1.15fr_0.85fr] gap-3.5 items-start">
       {/* Formulir Identitas Sekolah & Kop Surat */}
-      <section className="bg-white border border-slate-200/80 rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-        <div className="pb-4 border-b border-slate-200 mb-5">
+      <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="pb-3 border-b border-slate-200 mb-3.5">
           <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
             <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
             Profil Sekolah, Pejabat Penandatangan &amp; Kop Surat
           </h1>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xs text-slate-500 mt-0.5">
             Perubahan data langsung disimpan ke database dan diterapkan pada kedua dokumen cetak.
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Nama Sekolah
@@ -393,8 +393,8 @@ export default function Tab4SchoolProfile({
       </section>
 
       {/* Panel Upload 2 Logo & Pratinjau Kop Surat */}
-      <section className="space-y-6">
-        <div className="bg-white border border-slate-200/80 rounded-xl p-6 space-y-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+      <section className="space-y-3.5">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-4 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-3 border-b border-slate-200">
             <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
               <ImageIcon className="w-4 h-4 text-blue-700 shrink-0" />
@@ -501,7 +501,7 @@ export default function Tab4SchoolProfile({
         </div>
 
         {/* Unggah Tanda Tangan Kepala Sekolah & Bendahara */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-6 space-y-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-4 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-3 border-b border-slate-200">
             <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
               <PenTool className="w-4 h-4 text-blue-700 shrink-0" />
@@ -614,7 +614,7 @@ export default function Tab4SchoolProfile({
         </div>
 
         {/* Pratinjau Mini Kop Surat */}
-        <div className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="text-xs font-semibold text-slate-700 mb-3 flex items-center gap-1.5">
             <Eye className="w-4 h-4 text-blue-700 shrink-0" />
             Pratinjau Kop Surat Lampiran

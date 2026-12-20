@@ -300,12 +300,12 @@ export default function Tab2MasterActivities({
   });
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-[380px_minmax(0,1fr)] gap-5 items-start">
+    <div className="grid grid-cols-1 xl:grid-cols-[340px_minmax(0,1fr)] gap-3.5 items-start">
       {/* Kolom Kiri: Form Tambah Satuan, Form Upload, dan Form Download */}
-      <div className="space-y-5">
+      <div className="space-y-3.5">
         {/* 1. Form CRUD Kegiatan ARKAS */}
-        <section className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <div className="flex items-center justify-between gap-2 pb-4 border-b border-slate-200 mb-4">
+        <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 mb-3">
             <div>
               <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
                 {editingId ? (
@@ -437,7 +437,7 @@ export default function Tab2MasterActivities({
         </section>
 
         {/* 2. Form Upload Master Kegiatan */}
-        <section className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-3.5 border-b border-slate-200 mb-4">
             <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Upload className="w-4 h-4 text-blue-700" />
@@ -551,7 +551,7 @@ export default function Tab2MasterActivities({
         </section>
 
         {/* 3. Form Download Master Kegiatan */}
-        <section className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-3.5 border-b border-slate-200 mb-4">
             <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
               <Download className="w-4 h-4 text-blue-700" />
@@ -680,16 +680,16 @@ export default function Tab2MasterActivities({
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-sm">
+            <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                  <th className="py-2.5 px-3 w-10 text-center">No</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">Kode Kegiatan</th>
-                  <th className="py-2.5 px-3">Nama Kegiatan</th>
-                  <th className="py-2.5 px-3 whitespace-nowrap">Kode Rekening</th>
-                  <th className="py-2.5 px-3">Nama Rekening Belanja</th>
-                  <th className="py-2.5 px-3">Uraian Pembayaran Default</th>
-                  <th className="py-2.5 px-3 w-20 text-right">Aksi</th>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                  <th className="py-2 px-2.5 w-10 text-center">No</th>
+                  <th className="py-2 px-2.5 whitespace-nowrap">Kode Kegiatan</th>
+                  <th className="py-2 px-2.5">Nama Kegiatan</th>
+                  <th className="py-2 px-2.5 whitespace-nowrap">Kode Rekening</th>
+                  <th className="py-2 px-2.5">Nama Rekening Belanja</th>
+                  <th className="py-2 px-2.5">Uraian Pembayaran Default</th>
+                  <th className="py-2 px-2.5 w-20 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -700,25 +700,25 @@ export default function Tab2MasterActivities({
                       editingId === act.id ? 'bg-blue-50/50' : ''
                     }`}
                   >
-                    <td className="py-3 px-3 text-center text-xs font-mono tabular-nums text-slate-500 align-top">
+                    <td className="py-2 px-2.5 text-center text-xs font-mono tabular-nums text-slate-500 align-top">
                       {idx + 1}
                     </td>
-                    <td className="py-3 px-3 text-xs font-mono font-semibold text-blue-800 align-top whitespace-nowrap">
+                    <td className="py-2 px-2.5 text-xs font-mono font-semibold text-blue-800 align-top whitespace-nowrap">
                       {act.activityCode || '-'}
                     </td>
-                    <td className="py-3 px-3 font-medium text-slate-900 align-top">
+                    <td className="py-2 px-2.5 font-medium text-slate-900 align-top">
                       {act.activityName || act.arkasCode}
                     </td>
-                    <td className="py-3 px-3 text-xs font-mono text-slate-700 align-top whitespace-nowrap">
+                    <td className="py-2 px-2.5 text-xs font-mono text-slate-700 align-top whitespace-nowrap">
                       {act.accountNumber || '-'}
                     </td>
-                    <td className="py-3 px-3 text-slate-700 align-top">
+                    <td className="py-2 px-2.5 text-slate-700 align-top">
                       {act.accountName || act.accountCode}
                     </td>
-                    <td className="py-3 px-3 text-slate-600 align-top">
+                    <td className="py-2 px-2.5 text-slate-600 align-top">
                       {act.paymentDescription}
                     </td>
-                    <td className="py-3 px-3 text-right align-top whitespace-nowrap">
+                    <td className="py-2 px-2.5 text-right align-top whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => handleEdit(act)}

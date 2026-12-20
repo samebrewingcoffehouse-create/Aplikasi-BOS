@@ -208,51 +208,51 @@ export default function Tab5UserManagement({
   });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3.5">
       {/* Ringkasan Statistik Pengguna */}
-      <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200/80 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <div className="flex items-center justify-between text-xs text-slate-500">
-            <span>Total Akun Terdaftar</span>
-            <Users className="w-4 h-4 text-slate-400" />
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <span>Total Akun</span>
+            <Users className="w-3.5 h-3.5 text-slate-400" />
           </div>
-          <div className="font-mono tabular-nums text-2xl font-bold text-slate-900 mt-1.5">
+          <div className="font-mono tabular-nums text-xl font-bold text-slate-900 mt-1">
             {users.length}
           </div>
         </div>
-        <div className="bg-white border border-slate-200/80 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
             <span>Menunggu Persetujuan</span>
-            <Clock className="w-4 h-4 text-amber-600" />
+            <Clock className="w-3.5 h-3.5 text-amber-600" />
           </div>
-          <div className="font-mono tabular-nums text-2xl font-bold text-amber-700 mt-1.5">
+          <div className="font-mono tabular-nums text-xl font-bold text-amber-700 mt-1">
             {pendingCount}
           </div>
         </div>
-        <div className="bg-white border border-slate-200/80 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
             <span>Akun Aktif</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
           </div>
-          <div className="font-mono tabular-nums text-2xl font-bold text-emerald-700 mt-1.5">
+          <div className="font-mono tabular-nums text-xl font-bold text-emerald-700 mt-1">
             {activeCount}
           </div>
         </div>
-        <div className="bg-white border border-slate-200/80 rounded-xl px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <div className="flex items-center justify-between text-xs text-slate-500">
+        <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
             <span>Akun Nonaktif</span>
-            <ShieldOff className="w-4 h-4 text-slate-400" />
+            <ShieldOff className="w-3.5 h-3.5 text-slate-400" />
           </div>
-          <div className="font-mono tabular-nums text-2xl font-bold text-slate-600 mt-1">
+          <div className="font-mono tabular-nums text-xl font-bold text-slate-600 mt-1">
             {disabledCount}
           </div>
         </div>
       </section>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[360px_minmax(0,1fr)] gap-5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[330px_minmax(0,1fr)] gap-3.5 items-start">
         {/* Form Tambah Pengguna Langsung oleh Admin */}
-        <section className="bg-white border border-slate-200/80 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
-          <div className="pb-4 border-b border-slate-200 mb-4">
+        <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="pb-3 border-b border-slate-200 mb-3">
             <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-blue-700 shrink-0" />
               Tambah Akun Pengguna
@@ -445,14 +445,14 @@ export default function Tab5UserManagement({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
+              <table className="w-full border-collapse text-left text-xs">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                    <th className="py-2.5 px-4 w-12 text-center">No</th>
-                    <th className="py-2.5 px-4">Nama, NIP &amp; Email</th>
-                    <th className="py-2.5 px-4 w-40">Peran</th>
-                    <th className="py-2.5 px-4 w-36">Status</th>
-                    <th className="py-2.5 px-4 text-right w-60">Aksi</th>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+                    <th className="py-2 px-3 w-10 text-center">No</th>
+                    <th className="py-2 px-3">Nama, NIP &amp; Email</th>
+                    <th className="py-2 px-3 w-36">Peran</th>
+                    <th className="py-2 px-3 w-32">Status</th>
+                    <th className="py-2 px-3 text-right w-56">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
@@ -464,10 +464,10 @@ export default function Tab5UserManagement({
                         key={u.uid}
                         className="hover:bg-slate-50/80 transition-colors"
                       >
-                        <td className="py-3 px-4 text-center text-xs font-mono tabular-nums text-slate-500 align-top">
+                        <td className="py-2 px-3 text-center text-xs font-mono tabular-nums text-slate-500 align-top">
                           {idx + 1}
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-2 px-3 align-top">
                           {editingUid === u.uid ? (
                             <div className="space-y-1.5 max-w-xs">
                               <input
@@ -513,7 +513,7 @@ export default function Tab5UserManagement({
                             </>
                           )}
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-2 px-3 align-top">
                           <select
                             disabled={isSelf || isBusy}
                             value={u.role}
@@ -535,7 +535,7 @@ export default function Tab5UserManagement({
                             <option value="admin">Admin</option>
                           </select>
                         </td>
-                        <td className="py-3 px-4 align-top">
+                        <td className="py-2 px-3 align-top">
                           {u.status === 'active' ? (
                             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
@@ -553,7 +553,7 @@ export default function Tab5UserManagement({
                             </span>
                           )}
                         </td>
-                        <td className="py-3 px-4 text-right align-top whitespace-nowrap">
+                        <td className="py-2 px-3 text-right align-top whitespace-nowrap">
                           {editingUid === u.uid ? (
                             <div className="inline-flex items-center gap-1.5">
                               <button
