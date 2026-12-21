@@ -4,8 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "build": "next build && node -e \"const fs=require('fs');if(fs.existsSync('.next/standalone')){fs.cpSync('.next/static','.next/standalone/.next/static',{recursive:true});if(fs.existsSync('public'))fs.cpSync('public','.next/standalone/public',{recursive:true});const s='.next/standalone/server.js';if(fs.existsSync(s)){const c=fs.readFileSync(s,'utf8');const p=c.replace('process.env.HOSTNAME || ','');if(p!==c)fs.writeFileSync(s,p,'utf8');}}\"",
+    "start": "if [ -f .next/standalone/server.js ]; then HOSTNAME=0.0.0.0 node .next/standalone/server.js; elif [ -f server.js ]; then HOSTNAME=0.0.0.0 node server.js; else next start -H 0.0.0.0 -p ${PORT:-3000}; fi",
     "lint": "eslint .",
     "clean": "next clean"
   },

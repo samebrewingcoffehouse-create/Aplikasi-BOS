@@ -22,6 +22,10 @@ import {
   User,
   UserPlus,
 } from 'lucide-react';
+import {
+  clearLastActivityAt,
+  writeLastActivityAt,
+} from '@/lib/auth-constants';
 import { auth } from '@/lib/firebase';
 import { SessionLogoutNotice } from '@/lib/types';
 
@@ -88,6 +92,7 @@ export default function LoginPage({
 
     try {
       if (mode === 'login') {
+        writeLastActivityAt(Date.now());
         await signInWithEmailAndPassword(auth, email.trim(), password);
         onAuthCompleted();
       } else if (mode === 'register') {
@@ -98,6 +103,7 @@ export default function LoginPage({
           });
           return;
         }
+        writeLastActivityAt(Date.now());
         const credential = await createUserWithEmailAndPassword(
           auth,
           email.trim(),
@@ -116,6 +122,9 @@ export default function LoginPage({
         });
       }
     } catch (err) {
+      if (mode === 'login' || mode === 'register') {
+        clearLastActivityAt();
+      }
       setFeedback({
         type: 'error',
         text: translateAuthError(err),

@@ -241,13 +241,57 @@ function WorkspaceInner() {
         return;
       }
 
+      // Cek sesi tidak aktif SEBELUM melakukan pembacaan ke Firestore agar signOut
+      // tidak memotong request school_profile/main & user_accounts di tengah jalan.
+      const configuredHours = getStoredAutoLogoutHours();
+      const storedLastBeforeLoad = readLastActivityAt();
+      if (
+        storedLastBeforeLoad &&
+        Date.now() - storedLastBeforeLoad >= configuredHours * 60 * 60 * 1000
+      ) {
+        clearLastActivityAt();
+        if (!cancelled && !isLoggingOutRef.current) {
+          isLoggingOutRef.current = true;
+          try {
+            await signOut(auth);
+            broadcastLogoutSignal();
+            setActiveTab('report');
+            setUserAccount(null);
+            setVerifiedOperator(null);
+            setManagedUsers([]);
+            setAttachments([]);
+            setWarningRemainingMs(null);
+            warningOpenRef.current = false;
+            setLogoutNotice({
+              reason: 'inactivity',
+              hours: configuredHours,
+            });
+            showToast(
+              'error',
+              `Sesi berakhir otomatis karena tidak aktif selama ${configuredHours} jam.`
+            );
+          } finally {
+            isLoggingOutRef.current = false;
+            if (!cancelled) {
+              setIsWorkspaceLoading(false);
+            }
+          }
+        }
+        return;
+      }
+
       setIsWorkspaceLoading(true);
       try {
+        if (cancelled || isLoggingOutRef.current || auth.currentUser?.uid !== uid) {
+          return;
+        }
         const account = await ensureUserAccountRecord(currentUser);
-        if (cancelled) return;
-        setUserAccount(account);
+        if (cancelled || isLoggingOutRef.current || auth.currentUser?.uid !== uid) {
+          return;
+        }
 
         if (account.status !== 'active') {
+          setUserAccount(account);
           setIsWorkspaceLoading(false);
           return;
         }
@@ -259,7 +303,9 @@ function WorkspaceInner() {
             : Promise.resolve([] as UserAccount[]),
         ]);
 
-        if (cancelled) return;
+        if (cancelled || isLoggingOutRef.current || auth.currentUser?.uid !== uid) {
+          return;
+        }
         setSchoolProfile(sharedData.schoolProfile);
         setActivities(sharedData.activities);
         setRecipients(sharedData.recipients);
@@ -268,8 +314,11 @@ function WorkspaceInner() {
         setDraft(
           createInitialReportDraft(sharedData.activities, sharedData.recipients)
         );
+        // Tetapkan userAccount setelah seluruh data awal selesai dimuat agar
+        // pemantau auto-logout tidak aktif di tengah pembacaan Firestore.
+        setUserAccount(account);
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && !isLoggingOutRef.current && auth.currentUser?.uid === uid) {
           showToast(
             'error',
             err instanceof Error
@@ -290,8 +339,16 @@ function WorkspaceInner() {
     };
   }, [authReady, uid, emailVerified, currentUser, authRefreshTick, showToast]);
 
-  const handleRefreshAuthAndStatus = async () => {
+  const handleRefreshAuthAndStatus = async (options?: {
+    resetActivity?: boolean;
+  }) => {
     setLogoutNotice(null);
+    if (options?.resetActivity) {
+      const now = Date.now();
+      lastActivityRef.current = now;
+      lastPersistedActivityRef.current = now;
+      writeLastActivityAt(now);
+    }
     if (auth.currentUser) {
       await auth.currentUser.reload();
       await auth.currentUser.getIdToken(true);
@@ -301,7 +358,7 @@ function WorkspaceInner() {
   };
 
   const handleRefreshManagedUsers = async () => {
-    if (userAccount?.role !== 'admin') return;
+    if (userAccount?.role !== 'admin' || !auth.currentUser) return;
     const list = await listUserAccountsCloud();
     setManagedUsers(list);
     setUserAccount((prev) =>
@@ -319,9 +376,9 @@ function WorkspaceInner() {
     ) => {
       if (isLoggingOutRef.current) return;
       isLoggingOutRef.current = true;
+      clearLastActivityAt();
       try {
         await signOut(auth);
-        clearLastActivityAt();
         if (options?.broadcast !== false) {
           broadcastLogoutSignal();
         }
@@ -384,7 +441,7 @@ function WorkspaceInner() {
 
   // Auto-logout saat pengguna tidak aktif selama durasi yang ditentukan
   const isSessionMonitored = Boolean(
-    authReady && uid && userAccount?.status === 'active'
+    authReady && uid && !isWorkspaceLoading && userAccount?.status === 'active'
   );
   const timeoutMs = autoLogoutHours * 60 * 60 * 1000;
 
@@ -921,7 +978,9 @@ function WorkspaceInner() {
   if (!currentUser) {
     return (
       <LoginPage
-        onAuthCompleted={handleRefreshAuthAndStatus}
+        onAuthCompleted={() =>
+          void handleRefreshAuthAndStatus({ resetActivity: true })
+        }
         logoutNotice={logoutNotice}
         autoLogoutHours={autoLogoutHours}
       />

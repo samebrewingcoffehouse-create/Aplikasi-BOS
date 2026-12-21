@@ -2294,38 +2294,38 @@ export default function Tab1ReportBuilder({
           role="dialog"
           aria-modal="true"
           aria-labelledby="print-choice-title"
-          className="no-print fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+          className="no-print fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-              <div>
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full max-h-[calc(100vh-1.5rem)] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2.5">
+              <div className="min-w-0">
                 <h2
                   id="print-choice-title"
-                  className="font-display text-base font-semibold text-slate-900 flex items-center gap-2"
+                  className="font-display text-sm font-bold text-slate-900 flex items-center gap-1.5"
                 >
-                  <Printer className="w-4 h-4 text-blue-700" />
-                  Pengaturan Cetak Dokumen
+                  <Printer className="w-4 h-4 text-blue-700 shrink-0" />
+                  <span>Pengaturan Cetak Dokumen</span>
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Pilih ukuran kertas dan dokumen yang akan dicetak atau disimpan ke PDF.
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                  Pilih ukuran kertas dan dokumen untuk dicetak atau disimpan PDF.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowPrintModal(false)}
                 aria-label="Tutup pilihan cetak"
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="flex-1 min-h-0 overflow-y-auto modern-scroll p-3.5 space-y-3">
               <div>
-                <div className="text-xs font-semibold text-slate-700 mb-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
                   Ukuran Kertas
                 </div>
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   {(
                     [
                       {
@@ -2350,7 +2350,7 @@ export default function Tab1ReportBuilder({
                         key={paper.value}
                         type="button"
                         onClick={() => onChangePaperSize(paper.value)}
-                        className={`p-3 rounded-lg border text-left transition-colors ${
+                        className={`px-3 py-2 rounded-lg border text-left transition-colors ${
                           active
                             ? 'border-blue-600 bg-blue-50/70'
                             : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -2363,7 +2363,7 @@ export default function Tab1ReportBuilder({
                         >
                           {paper.label}
                         </div>
-                        <div className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                        <div className="text-[10px] font-mono tabular-nums text-slate-500 mt-0.5">
                           {paper.dim}
                         </div>
                       </button>
@@ -2372,8 +2372,8 @@ export default function Tab1ReportBuilder({
                 </div>
               </div>
 
-              <div className="space-y-2.5">
-                <div className="text-xs font-semibold text-slate-700">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                   Dokumen yang Dicetak
                 </div>
                 {(
@@ -2382,19 +2382,17 @@ export default function Tab1ReportBuilder({
                       value: 'both',
                       title: 'Cetak Keduanya (2 Dokumen)',
                       description:
-                        'Halaman 1 Kwitansi Pengeluaran dan Halaman 2 Lembar Penerimaan Honor.',
+                        'Hal. 1 Kwitansi & Hal. 2 Lembar Penerimaan.',
                     },
                     {
                       value: 'kwitansi',
                       title: 'Kwitansi Pengeluaran Saja',
-                      description:
-                        'Hanya mencetak Halaman 1 (Kwitansi Pengeluaran BOSP).',
+                      description: 'Hanya Halaman 1 (Kwitansi BOSP).',
                     },
                     {
                       value: 'lampiran',
                       title: 'Lembar Penerimaan Honor Saja',
-                      description:
-                        'Hanya mencetak Halaman 2 (Daftar Penerimaan Honorarium).',
+                      description: 'Hanya Halaman 2 (Daftar Penerimaan).',
                     },
                   ] as {
                     value: PrintScope;
@@ -2408,39 +2406,39 @@ export default function Tab1ReportBuilder({
                       key={opt.value}
                       type="button"
                       onClick={() => setPrintScope(opt.value)}
-                      className={`w-full text-left p-3.5 rounded-lg border transition-colors flex items-start justify-between gap-3 ${
+                      className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2.5 ${
                         selected
                           ? 'border-blue-600 bg-blue-50/70'
                           : 'border-slate-200 bg-white hover:bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-start gap-2.5">
+                      <div className="flex items-start gap-2 min-w-0">
                         <FileText
-                          className={`w-4 h-4 mt-0.5 shrink-0 ${
+                          className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
                             selected ? 'text-blue-700' : 'text-slate-400'
                           }`}
                         />
-                        <div>
+                        <div className="min-w-0">
                           <div
-                            className={`text-sm font-semibold ${
+                            className={`text-xs font-semibold ${
                               selected ? 'text-blue-900' : 'text-slate-900'
                             }`}
                           >
                             {opt.title}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                          <div className="text-[11px] text-slate-500 leading-snug">
                             {opt.description}
                           </div>
                         </div>
                       </div>
                       <span
-                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                           selected
                             ? 'bg-blue-700 border-blue-700 text-white'
                             : 'border-slate-300 bg-white'
                         }`}
                       >
-                        {selected && <Check className="w-3 h-3" />}
+                        {selected && <Check className="w-2.5 h-2.5" />}
                       </span>
                     </button>
                   );
@@ -2448,39 +2446,39 @@ export default function Tab1ReportBuilder({
               </div>
 
               {imageAttachmentsCount > 0 && (
-                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 bg-slate-50/80 cursor-pointer hover:bg-slate-50 transition-colors">
+                <label className="flex items-center gap-2.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50/80 cursor-pointer hover:bg-slate-50 transition-colors">
                   <input
                     type="checkbox"
                     checked={includeAttachmentsInPrint}
                     onChange={(e) =>
                       setIncludeAttachmentsInPrint(e.target.checked)
                     }
-                    className="mt-0.5 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                    className="rounded border-slate-300 text-blue-700 focus:ring-blue-600 shrink-0"
                   />
-                  <div className="text-xs">
+                  <div className="text-[11px] min-w-0">
                     <div className="font-semibold text-slate-900">
-                      Sertakan Lampiran Bukti Gambar ({imageAttachmentsCount} halaman)
+                      Sertakan Lampiran Gambar ({imageAttachmentsCount} hal.)
                     </div>
-                    <div className="text-slate-500 mt-0.5">
-                      Menambahkan setiap foto bukti yang diunggah di halaman berikutnya.
+                    <div className="text-slate-500 truncate">
+                      Tambahkan foto bukti di halaman berikutnya.
                     </div>
                   </div>
                 </label>
               )}
             </div>
 
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+            <div className="shrink-0 px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowPrintModal(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
+                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
               >
                 Batal
               </button>
               <button
                 type="button"
                 onClick={handleConfirmPrint}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 transition-colors"
               >
                 <Printer className="w-3.5 h-3.5" />
                 Cetak Sekarang
@@ -2496,35 +2494,35 @@ export default function Tab1ReportBuilder({
           role="dialog"
           aria-modal="true"
           aria-labelledby="save-choice-title"
-          className="no-print fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4"
+          className="no-print fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
-          <div className="bg-white border border-slate-200 rounded-lg max-w-md w-full overflow-hidden shadow-xl">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-              <div>
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full max-h-[calc(100vh-1.5rem)] flex flex-col overflow-hidden shadow-xl">
+            <div className="shrink-0 px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2.5">
+              <div className="min-w-0">
                 <h2
                   id="save-choice-title"
-                  className="font-display text-base font-semibold text-slate-900 flex items-center gap-2"
+                  className="font-display text-sm font-bold text-slate-900 flex items-center gap-1.5"
                 >
-                  <Save className="w-4 h-4 text-blue-700" />
-                  Opsi Simpan Laporan Kegiatan
+                  <Save className="w-4 h-4 text-blue-700 shrink-0" />
+                  <span>Opsi Simpan Laporan Kegiatan</span>
                 </h2>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Kegiatan ini sudah tercatat di Riwayat untuk bulan yang sama.
+                <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+                  Kegiatan ini sudah tercatat di Riwayat bulan yang sama.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSaveModal(false)}
                 aria-label="Tutup opsi simpan"
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100"
+                className="p-1 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100 shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              <div className="bg-slate-50 border border-slate-200 rounded-md p-3 text-xs space-y-1">
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+            <div className="flex-1 min-h-0 overflow-y-auto modern-scroll p-3.5 space-y-3">
+              <div className="bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs space-y-0.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
                   Data Sebelumnya di Bulan yang Sama
                 </div>
                 <div className="font-semibold text-slate-900">
@@ -2532,7 +2530,7 @@ export default function Tab1ReportBuilder({
                     ? `${matchingSameMonthArchive.activityCode} - ${matchingSameMonthArchive.activityName}`
                     : matchingSameMonthArchive.arkasCode}
                 </div>
-                <div className="text-slate-600 flex flex-wrap items-center gap-1.5">
+                <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-1.5">
                   <span>{matchingSameMonthArchive.periodStage}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono tabular-nums font-semibold text-slate-800">
@@ -2541,21 +2539,21 @@ export default function Tab1ReportBuilder({
                 </div>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-1.5">
                 {(
                   [
                     {
                       value: 'update',
                       title: 'Perbarui Kegiatan Sebelumnya',
                       description:
-                        'Otomatis menimpa data kegiatan sebelumnya pada bulan yang sama agar riwayat tidak menumpuk.',
+                        'Menimpa data kegiatan bulan yang sama agar riwayat tidak menumpuk.',
                       icon: RefreshCw,
                     },
                     {
                       value: 'new',
                       title: 'Simpan Sebagai Baru',
                       description:
-                        'Menyimpan sebagai entri arsip baru yang terpisah di Riwayat tanpa menimpa data lama.',
+                        'Menyimpan entri arsip terpisah di Riwayat tanpa menimpa data lama.',
                       icon: FilePlus2,
                     },
                   ] as {
@@ -2572,39 +2570,39 @@ export default function Tab1ReportBuilder({
                       key={opt.value}
                       type="button"
                       onClick={() => setSaveMode(opt.value)}
-                      className={`w-full text-left p-3.5 rounded-lg border transition-colors flex items-start justify-between gap-3 ${
+                      className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors flex items-center justify-between gap-2.5 ${
                         selected
                           ? 'border-blue-600 bg-blue-50/70'
                           : 'border-slate-200 bg-white hover:bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-start gap-2.5">
+                      <div className="flex items-start gap-2 min-w-0">
                         <Icon
-                          className={`w-4 h-4 mt-0.5 shrink-0 ${
+                          className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
                             selected ? 'text-blue-700' : 'text-slate-400'
                           }`}
                         />
-                        <div>
+                        <div className="min-w-0">
                           <div
-                            className={`text-sm font-semibold ${
+                            className={`text-xs font-semibold ${
                               selected ? 'text-blue-900' : 'text-slate-900'
                             }`}
                           >
                             {opt.title}
                           </div>
-                          <div className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                          <div className="text-[11px] text-slate-500 leading-snug">
                             {opt.description}
                           </div>
                         </div>
                       </div>
                       <span
-                        className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                        className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
                           selected
                             ? 'bg-blue-700 border-blue-700 text-white'
                             : 'border-slate-300 bg-white'
                         }`}
                       >
-                        {selected && <Check className="w-3 h-3" />}
+                        {selected && <Check className="w-2.5 h-2.5" />}
                       </span>
                     </button>
                   );
@@ -2612,11 +2610,11 @@ export default function Tab1ReportBuilder({
               </div>
             </div>
 
-            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+            <div className="shrink-0 px-4 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowSaveModal(false)}
-                className="px-4 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
+                className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-md hover:bg-slate-100 transition-colors"
               >
                 Batal
               </button>
@@ -2624,7 +2622,7 @@ export default function Tab1ReportBuilder({
                 type="button"
                 disabled={isSavingArchive}
                 onClick={handleConfirmSave}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors"
               >
                 <Save className="w-3.5 h-3.5" />
                 {saveMode === 'update' ? 'Perbarui Kegiatan' : 'Simpan Baru'}
