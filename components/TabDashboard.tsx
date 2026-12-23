@@ -36,6 +36,7 @@ import {
 import { ArchivedSpjReport, ReportAttachment } from '@/lib/types';
 
 interface TabDashboardProps {
+  workspaceId: string;
   archives: ArchivedSpjReport[];
   onLoadArchiveAndOpen: (report: ArchivedSpjReport) => void;
   onDeleteArchive: (reportId: string) => Promise<void>;
@@ -68,6 +69,7 @@ function getArchiveAdminFeeTotal(report: ArchivedSpjReport): number {
 }
 
 export default function TabDashboard({
+  workspaceId,
   archives,
   onLoadArchiveAndOpen,
   onDeleteArchive,
@@ -88,7 +90,7 @@ export default function TabDashboard({
     setDetailAttachments([]);
     if ((rep.attachmentCount ?? 0) > 0) {
       setIsLoadingDetailAttachments(true);
-      void listArchiveAttachmentsCloud(rep.id)
+      void listArchiveAttachmentsCloud(rep.id, workspaceId)
         .then((list) => {
           setDetailAttachments(list);
         })

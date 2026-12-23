@@ -7,6 +7,8 @@ import {
   Download,
   FileSpreadsheet,
   Filter,
+  Loader2,
+  PenTool,
   Pencil,
   Plus,
   Save,
@@ -17,6 +19,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { compressSignatureToDataUrl } from '@/lib/formatters';
 import {
   DownloadScope,
   MasterFileFormat,
@@ -49,6 +52,13 @@ export default function Tab3MasterRecipients({
   const [roleStatus, setRoleStatus] = useState<string>('PNS');
   const [nipOrNuptk, setNipOrNuptk] = useState('');
   const [bankAccount, setBankAccount] = useState('');
+  const [signatureDataUrl, setSignatureDataUrl] = useState('');
+  const [signatureError, setSignatureError] = useState<string | null>(null);
+  const [isProcessingFormSig, setIsProcessingFormSig] = useState(false);
+  const [uploadingRowSigId, setUploadingRowSigId] = useState<string | null>(null);
+  const formSigInputRef = useRef<HTMLInputElement | null>(null);
+  const rowSigInputRef = useRef<HTMLInputElement | null>(null);
+  const targetRowSigIdRef = useRef<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('Semua');
   const [isSaving, setIsSaving] = useState(false);
@@ -82,6 +92,11 @@ export default function Tab3MasterRecipients({
     setRoleStatus('PNS');
     setNipOrNuptk('');
     setBankAccount('');
+    setSignatureDataUrl('');
+    setSignatureError(null);
+    if (formSigInputRef.current) {
+      formSigInputRef.current.value = '';
+    }
   };
 
   const resetUploadForm = () => {
@@ -99,6 +114,99 @@ export default function Tab3MasterRecipients({
     setRoleStatus(rec.roleStatus);
     setNipOrNuptk(rec.nipOrNuptk);
     setBankAccount(rec.bankAccount);
+    setSignatureDataUrl(rec.signatureDataUrl || '');
+    setSignatureError(null);
+    if (formSigInputRef.current) {
+      formSigInputRef.current.value = '';
+    }
+  };
+
+  const handleFormSignatureChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setSignatureError('Pilih berkas gambar tanda tangan (PNG, JPG, atau WebP).');
+      e.target.value = '';
+      return;
+    }
+    setSignatureError(null);
+    setIsProcessingFormSig(true);
+    try {
+      const compressed = await compressSignatureToDataUrl(file, 360);
+      setSignatureDataUrl(compressed);
+    } catch (err) {
+      setSignatureError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal memproses gambar tanda tangan.'
+      );
+    } finally {
+      setIsProcessingFormSig(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleTriggerRowSignatureUpload = (recipientId: string) => {
+    targetRowSigIdRef.current = recipientId;
+    setSignatureError(null);
+    if (rowSigInputRef.current) {
+      rowSigInputRef.current.value = '';
+      rowSigInputRef.current.click();
+    }
+  };
+
+  const handleRowSignatureFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    const targetId = targetRowSigIdRef.current;
+    e.target.value = '';
+    if (!file || !targetId) return;
+    if (!file.type.startsWith('image/')) {
+      setSignatureError('Pilih berkas gambar tanda tangan (PNG, JPG, atau WebP).');
+      return;
+    }
+    setSignatureError(null);
+    setUploadingRowSigId(targetId);
+    try {
+      const compressed = await compressSignatureToDataUrl(file, 360);
+      const next = recipients.map((item) =>
+        item.id === targetId ? { ...item, signatureDataUrl: compressed } : item
+      );
+      await onSaveRecipients(next);
+      if (editingId === targetId) {
+        setSignatureDataUrl(compressed);
+      }
+    } catch (err) {
+      setSignatureError(
+        err instanceof Error
+          ? err.message
+          : 'Gagal mengunggah tanda tangan penerima.'
+      );
+    } finally {
+      setUploadingRowSigId(null);
+      targetRowSigIdRef.current = null;
+    }
+  };
+
+  const handleRemoveRowSignature = async (recipientId: string) => {
+    setSignatureError(null);
+    setUploadingRowSigId(recipientId);
+    try {
+      const next = recipients.map((item) =>
+        item.id === recipientId ? { ...item, signatureDataUrl: '' } : item
+      );
+      await onSaveRecipients(next);
+      if (editingId === recipientId) {
+        setSignatureDataUrl('');
+      }
+    } catch {
+      // Error feedback already displayed via workspace toast
+    } finally {
+      setUploadingRowSigId(null);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -113,6 +221,7 @@ export default function Tab3MasterRecipients({
         roleStatus: roleStatus.trim() || 'Honorer',
         nipOrNuptk: nipOrNuptk.trim() || '-',
         bankAccount: bankAccount.trim() || '-',
+        signatureDataUrl,
       };
 
       if (editingId) {
@@ -194,7 +303,20 @@ export default function Tab3MasterRecipients({
       let addedCount = parsedUpload.items.length;
 
       if (uploadMergeMode === 'replace') {
-        next = parsedUpload.items;
+        const existingSigByKey = new Map<string, string>();
+        for (const r of recipients) {
+          if (r.signatureDataUrl) {
+            const key = `${r.fullName.trim().toLowerCase()}||${r.nipOrNuptk.trim().toLowerCase()}`;
+            existingSigByKey.set(key, r.signatureDataUrl);
+          }
+        }
+        next = parsedUpload.items.map((item) => {
+          const key = `${item.fullName.trim().toLowerCase()}||${item.nipOrNuptk.trim().toLowerCase()}`;
+          const preservedSig = existingSigByKey.get(key);
+          return preservedSig
+            ? { ...item, signatureDataUrl: preservedSig }
+            : item;
+        });
       } else {
         const existingKeys = new Set(
           recipients.map(
@@ -391,10 +513,74 @@ export default function Tab3MasterRecipients({
               />
             </div>
 
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Tanda Tangan Penerima (Opsional)
+              </label>
+              <input
+                ref={formSigInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                onChange={handleFormSignatureChange}
+                className="hidden"
+              />
+              <div className="border border-dashed border-slate-300 rounded-md p-2.5 bg-slate-50/70 space-y-2">
+                {signatureDataUrl ? (
+                  <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded px-2.5 py-1.5">
+                    <img
+                      src={signatureDataUrl}
+                      alt="Pratinjau tanda tangan penerima"
+                      className="h-10 max-w-[140px] object-contain mix-blend-multiply"
+                    />
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        disabled={isProcessingFormSig}
+                        onClick={() => formSigInputRef.current?.click()}
+                        className="px-2 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 transition-colors"
+                      >
+                        Ganti
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSignatureDataUrl('')}
+                        aria-label="Hapus tanda tangan"
+                        className="p-1 text-slate-500 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isProcessingFormSig}
+                    onClick={() => formSigInputRef.current?.click()}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded hover:bg-slate-50 hover:text-blue-700 disabled:opacity-50 transition-colors"
+                  >
+                    {isProcessingFormSig ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    {isProcessingFormSig
+                      ? 'Mengompres...'
+                      : 'Upload Tanda Tangan'}
+                  </button>
+                )}
+                <p className="text-[10.5px] text-slate-500 leading-snug">
+                  Otomatis terkompres dan tampil pada kolom Tanda Tangan di Lembar Lampiran Penerima.
+                </p>
+              </div>
+              {signatureError && (
+                <p className="text-[11px] text-red-600 mt-1">{signatureError}</p>
+              )}
+            </div>
+
             <div className="flex items-center gap-2 pt-2">
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || isProcessingFormSig}
                 className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors whitespace-nowrap"
               >
                 {editingId ? (
@@ -707,6 +893,13 @@ export default function Tab3MasterRecipients({
           </div>
         ) : (
           <div className="overflow-x-auto">
+            <input
+              ref={rowSigInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleRowSignatureFileChange}
+              className="hidden"
+            />
             <table className="w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
@@ -715,11 +908,14 @@ export default function Tab3MasterRecipients({
                   <th className="py-2 px-3">Jabatan / Status</th>
                   <th className="py-2 px-3">NIP / NUPTK</th>
                   <th className="py-2 px-3">No. Rekening</th>
+                  <th className="py-2 px-3 w-36 text-center">Tanda Tangan</th>
                   <th className="py-2 px-3 w-20 text-right">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
-                {filtered.map((rec, idx) => (
+                {filtered.map((rec, idx) => {
+                  const isRowUploading = uploadingRowSigId === rec.id;
+                  return (
                   <tr
                     key={rec.id}
                     className={`hover:bg-slate-50/80 transition-colors ${
@@ -738,6 +934,47 @@ export default function Tab3MasterRecipients({
                     </td>
                     <td className="py-2 px-3 text-xs font-mono tabular-nums text-slate-700">
                       {rec.bankAccount}
+                    </td>
+                    <td className="py-2 px-3 text-center">
+                      {isRowUploading ? (
+                        <span className="inline-flex items-center gap-1 text-[11px] text-blue-700">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Proses...
+                        </span>
+                      ) : rec.signatureDataUrl ? (
+                        <div className="inline-flex items-center gap-1.5 justify-center">
+                          <button
+                            type="button"
+                            onClick={() => handleTriggerRowSignatureUpload(rec.id)}
+                            title={`Ganti tanda tangan ${rec.fullName}`}
+                            className="bg-white border border-slate-200 rounded px-1.5 py-0.5 hover:border-blue-400 transition-colors"
+                          >
+                            <img
+                              src={rec.signatureDataUrl}
+                              alt={`TTD ${rec.fullName}`}
+                              className="h-7 max-w-[72px] object-contain mix-blend-multiply"
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRowSignature(rec.id)}
+                            aria-label={`Hapus tanda tangan ${rec.fullName}`}
+                            title="Hapus tanda tangan"
+                            className="p-1 text-slate-400 hover:text-red-600 rounded hover:bg-red-50 transition-colors"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleTriggerRowSignatureUpload(rec.id)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 rounded hover:bg-blue-100 transition-colors whitespace-nowrap"
+                        >
+                          <PenTool className="w-3 h-3" />
+                          Upload TTD
+                        </button>
+                      )}
                     </td>
                     <td className="py-2 px-3 text-right whitespace-nowrap">
                       <button
@@ -759,7 +996,8 @@ export default function Tab3MasterRecipients({
                       </button>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

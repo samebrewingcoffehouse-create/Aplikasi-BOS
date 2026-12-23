@@ -1,6 +1,25 @@
 export const BOOTSTRAP_ADMIN_EMAIL = 'samebrewing.coffehouse@gmail.com';
 export const BOOTSTRAP_ADMIN_NAME = 'Gintar Tubagus';
 export const BOOTSTRAP_ADMIN_NIP = '199008252025211133';
+export const PRIMARY_WORKSPACE_ID = 'primary';
+export const UNASSIGNED_WORKSPACE_ID = 'unassigned';
+
+export function isSuperAdminEmail(email?: string | null): boolean {
+  return (email || '').trim().toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+}
+
+export function normalizeWorkspaceId(raw?: unknown): string {
+  if (typeof raw !== 'string') return PRIMARY_WORKSPACE_ID;
+  const trimmed = raw.trim();
+  if (!trimmed || !/^[a-zA-Z0-9_\-]{1,128}$/.test(trimmed)) {
+    return PRIMARY_WORKSPACE_ID;
+  }
+  return trimmed;
+}
+
+export function generateWorkspaceId(): string {
+  return `ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
 
 export const AUTO_LOGOUT_HOUR_OPTIONS = [1, 2, 3, 4, 6, 8] as const;
 export type AutoLogoutHours = (typeof AUTO_LOGOUT_HOUR_OPTIONS)[number];

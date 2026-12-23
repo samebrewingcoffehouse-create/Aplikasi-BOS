@@ -15,6 +15,7 @@ import {
   terbilangIndonesia,
 } from '@/lib/formatters';
 import {
+  MasterRecipient,
   PrintPaperSize,
   PrintScope,
   ReportAttachment,
@@ -28,6 +29,7 @@ export type SignatureRole = 'principal' | 'treasurer';
 interface DocumentPreviewProps {
   profile: SchoolProfile;
   draft: SpjReportDraft;
+  recipients?: MasterRecipient[];
   previewScale?: number;
   printScope?: PrintScope;
   paperSize?: PrintPaperSize;
@@ -167,6 +169,7 @@ function SignatureSlot({
 export default function DocumentPreview({
   profile,
   draft,
+  recipients = [],
   previewScale = 1,
   printScope = 'both',
   paperSize = 'a4',
@@ -179,6 +182,22 @@ export default function DocumentPreview({
   onSelectSignatureRole,
   onUpdateSignatureConfig,
 }: DocumentPreviewProps) {
+  const recipientById = new Map<string, MasterRecipient>();
+  const recipientByName = new Map<string, MasterRecipient>();
+  for (const rec of recipients) {
+    if (rec.id) recipientById.set(rec.id, rec);
+    const key = rec.fullName.trim().toLowerCase();
+    if (key && !recipientByName.has(key)) recipientByName.set(key, rec);
+  }
+  const resolveRecipientSignature = (item: {
+    recipientId: string;
+    recipientName: string;
+  }): string => {
+    const matched =
+      (item.recipientId ? recipientById.get(item.recipientId) : undefined) ??
+      recipientByName.get(item.recipientName.trim().toLowerCase());
+    return matched?.signatureDataUrl?.trim() || '';
+  };
   const effectivePrincipalSigConfig = normalizeSignatureConfig(
     principalSignatureConfig ?? profile.principalSignatureConfig
   );
@@ -871,16 +890,39 @@ export default function DocumentPreview({
                         {formatRupiah(item.netAmount, false)}
                       </td>
                       <td className="border border-black px-1.5 py-2 align-top">
-                        <div className="text-[7pt] mb-2">
+                        <div className="text-[7pt] mb-1">
                           Rek: {item.recipientBank || '-'}
                         </div>
-                        <div
-                          className={`text-[8.5pt] tabular-nums pt-1 ${
-                            isOdd ? 'text-left' : 'text-right'
-                          }`}
-                        >
-                          {rowNum}. ............
-                        </div>
+                        {(() => {
+                          const recipientSigUrl = resolveRecipientSignature(item);
+                          if (recipientSigUrl) {
+                            return (
+                              <div
+                                className={`flex items-end gap-1 pt-0.5 min-h-[34px] ${
+                                  isOdd ? 'justify-start' : 'justify-end'
+                                }`}
+                              >
+                                <span className="text-[8pt] tabular-nums shrink-0 leading-none pb-0.5">
+                                  {rowNum}.
+                                </span>
+                                <img
+                                  src={recipientSigUrl}
+                                  alt={`Tanda tangan ${item.recipientName || 'Penerima'}`}
+                                  className="max-h-[36px] max-w-[82px] w-auto h-auto object-contain mix-blend-multiply"
+                                />
+                              </div>
+                            );
+                          }
+                          return (
+                            <div
+                              className={`text-[8.5pt] tabular-nums pt-2 ${
+                                isOdd ? 'text-left' : 'text-right'
+                              }`}
+                            >
+                              {rowNum}. ............
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );

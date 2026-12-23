@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   FolderKanban,
   FolderPlus,
+  Lock,
   Pencil,
   Plus,
   Save,
@@ -29,11 +30,13 @@ import { MasterActivity } from '@/lib/types';
 
 interface Tab2MasterActivitiesProps {
   activities: MasterActivity[];
+  canEdit: boolean;
   onSaveActivities: (next: MasterActivity[]) => Promise<void>;
 }
 
 export default function Tab2MasterActivities({
   activities,
+  canEdit,
   onSaveActivities,
 }: Tab2MasterActivitiesProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -303,7 +306,24 @@ export default function Tab2MasterActivities({
     <div className="grid grid-cols-1 xl:grid-cols-[340px_minmax(0,1fr)] gap-3.5 items-start">
       {/* Kolom Kiri: Form Tambah Satuan, Form Upload, dan Form Download */}
       <div className="space-y-3.5">
+        {!canEdit && (
+          <section className="bg-blue-50/80 border border-blue-200 rounded-xl p-4">
+            <div className="flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <h1 className="font-display text-sm font-semibold text-blue-950">
+                  Master Kegiatan Bersama (Hanya Baca)
+                </h1>
+                <p className="text-xs text-blue-900/80 leading-relaxed">
+                  Daftar kode kegiatan ARKAS ini dipakai bersama oleh seluruh ruang kerja dan dikelola terpusat oleh Admin Utama (Admin 1). Anda tetap dapat mencari, menggunakan di laporan, serta mengunduhnya.
+                </p>
+              </div>
+            </div>
+          </section>
+        )}
+
         {/* 1. Form CRUD Kegiatan ARKAS */}
+        {canEdit && (
         <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 mb-3">
             <div>
@@ -435,8 +455,10 @@ export default function Tab2MasterActivities({
             </div>
           </form>
         </section>
+        )}
 
         {/* 2. Form Upload Master Kegiatan */}
+        {canEdit && (
         <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-3.5 border-b border-slate-200 mb-4">
             <h2 className="font-display text-sm font-semibold text-slate-900 flex items-center gap-2">
@@ -549,6 +571,7 @@ export default function Tab2MasterActivities({
             </div>
           </form>
         </section>
+        )}
 
         {/* 3. Form Download Master Kegiatan */}
         <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -689,7 +712,9 @@ export default function Tab2MasterActivities({
                   <th className="py-2 px-2.5 whitespace-nowrap">Kode Rekening</th>
                   <th className="py-2 px-2.5">Nama Rekening Belanja</th>
                   <th className="py-2 px-2.5">Uraian Pembayaran Default</th>
-                  <th className="py-2 px-2.5 w-20 text-right">Aksi</th>
+                  {canEdit && (
+                    <th className="py-2 px-2.5 w-20 text-right">Aksi</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -718,25 +743,27 @@ export default function Tab2MasterActivities({
                     <td className="py-2 px-2.5 text-slate-600 align-top">
                       {act.paymentDescription}
                     </td>
-                    <td className="py-2 px-2.5 text-right align-top whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleEdit(act)}
-                        aria-label={`Ubah ${act.arkasCode}`}
-                        className="inline-flex items-center justify-center p-1.5 text-slate-500 hover:text-blue-700 rounded hover:bg-blue-50 transition-colors"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={() => handleDelete(act.id)}
-                        aria-label={`Hapus ${act.arkasCode}`}
-                        className="inline-flex items-center justify-center p-1.5 text-slate-500 hover:text-red-600 rounded hover:bg-red-50 transition-colors ml-1"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </td>
+                    {canEdit && (
+                      <td className="py-2 px-2.5 text-right align-top whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleEdit(act)}
+                          aria-label={`Ubah ${act.arkasCode}`}
+                          className="inline-flex items-center justify-center p-1.5 text-slate-500 hover:text-blue-700 rounded hover:bg-blue-50 transition-colors"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => handleDelete(act.id)}
+                          aria-label={`Hapus ${act.arkasCode}`}
+                          className="inline-flex items-center justify-center p-1.5 text-slate-500 hover:text-red-600 rounded hover:bg-red-50 transition-colors ml-1"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

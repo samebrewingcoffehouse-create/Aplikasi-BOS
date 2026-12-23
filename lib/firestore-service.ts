@@ -20,6 +20,10 @@ import {
   BOOTSTRAP_ADMIN_EMAIL,
   BOOTSTRAP_ADMIN_NAME,
   BOOTSTRAP_ADMIN_NIP,
+  PRIMARY_WORKSPACE_ID,
+  UNASSIGNED_WORKSPACE_ID,
+  isSuperAdminEmail,
+  normalizeWorkspaceId,
   sanitizeNipForStorage,
 } from './auth-constants';
 import {
@@ -47,6 +51,7 @@ import {
   UserAccount,
   UserRole,
   UserStatus,
+  Workspace,
 } from './types';
 
 export enum OperationType {
@@ -107,6 +112,101 @@ function timestampToIso(val: unknown): string {
   }
   if (typeof val === 'string') return val;
   return new Date().toISOString();
+}
+
+function isPrimaryWorkspace(workspaceId?: string): boolean {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID;
+}
+
+function workspacePrefix(workspaceId?: string): string {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID ? '' : `workspaces/${ws}/`;
+}
+
+function schoolProfileDocRef(workspaceId?: string) {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID
+    ? doc(db, 'school_profile', 'main')
+    : doc(db, 'workspaces', ws, 'school_profile', 'main');
+}
+
+function recipientsColRef(workspaceId?: string) {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID
+    ? collection(db, 'recipients')
+    : collection(db, 'workspaces', ws, 'recipients');
+}
+
+function recipientDocRef(workspaceId: string | undefined, recipientId: string) {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID
+    ? doc(db, 'recipients', recipientId)
+    : doc(db, 'workspaces', ws, 'recipients', recipientId);
+}
+
+function archivesColRef(workspaceId?: string) {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID
+    ? collection(db, 'archives')
+    : collection(db, 'workspaces', ws, 'archives');
+}
+
+function archiveDocRef(workspaceId: string | undefined, reportId: string) {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID
+    ? doc(db, 'archives', reportId)
+    : doc(db, 'workspaces', ws, 'archives', reportId);
+}
+
+function attachmentsColRef(workspaceId: string | undefined, reportId: string) {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID
+    ? collection(db, 'archives', reportId, 'attachments')
+    : collection(db, 'workspaces', ws, 'archives', reportId, 'attachments');
+}
+
+function attachmentDocRef(
+  workspaceId: string | undefined,
+  reportId: string,
+  attachmentId: string
+) {
+  const ws = normalizeWorkspaceId(workspaceId);
+  return ws === PRIMARY_WORKSPACE_ID
+    ? doc(db, 'archives', reportId, 'attachments', attachmentId)
+    : doc(
+        db,
+        'workspaces',
+        ws,
+        'archives',
+        reportId,
+        'attachments',
+        attachmentId
+      );
+}
+
+function buildStarterWorkspaceProfile(workspaceName?: string): SchoolProfile {
+  const label = (workspaceName || 'Sekolah Baru').trim().slice(0, 200);
+  return {
+    schoolName: label,
+    addressRegion: 'Alamat Sekolah / Wilayah',
+    principalName: '-',
+    principalNip: '-',
+    treasurerName: '-',
+    treasurerNip: '-',
+    letterheadLine1: 'PEMERINTAH KABUPATEN / KOTA',
+    letterheadLine2: 'DINAS PENDIDIKAN',
+    letterheadLine3: label.toUpperCase(),
+    letterheadSize1: DEFAULT_SCHOOL_PROFILE.letterheadSize1,
+    letterheadSize2: DEFAULT_SCHOOL_PROFILE.letterheadSize2,
+    letterheadSize3: DEFAULT_SCHOOL_PROFILE.letterheadSize3,
+    logoLeftDataUrl: '',
+    logoRightDataUrl: '',
+    principalSignatureDataUrl: '',
+    treasurerSignatureDataUrl: '',
+    principalSignatureConfig: normalizeSignatureConfig(undefined),
+    treasurerSignatureConfig: normalizeSignatureConfig(undefined),
+  };
 }
 
 function buildProfilePayload(profile: SchoolProfile) {
@@ -218,6 +318,13 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
       }
     }
 
+    const rawWorkspaceId =
+      typeof raw.workspaceId === 'string' && raw.workspaceId.trim()
+        ? raw.workspaceId.trim()
+        : PRIMARY_WORKSPACE_ID;
+    const rawWorkspaceName =
+      typeof raw.workspaceName === 'string' ? raw.workspaceName.trim() : '';
+
     return {
       uid: raw.uid || user.uid,
       email: rawEmail,
@@ -228,6 +335,8 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
         raw.status === 'active' || raw.status === 'disabled'
           ? raw.status
           : 'pending',
+      workspaceId: isBootstrapAdmin ? PRIMARY_WORKSPACE_ID : rawWorkspaceId,
+      workspaceName: rawWorkspaceName || undefined,
       createdAt: timestampToIso(raw.createdAt),
       updatedAt: timestampToIso(raw.updatedAt),
     };
@@ -243,7 +352,7 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
   }
 
   const email = (user.email || '').trim().slice(0, 200);
-  const isRuntimeAdminEmail = email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL;
+  const isRuntimeAdminEmail = isSuperAdminEmail(email);
   const displayName = (
     isRuntimeAdminEmail
       ? user.displayName || BOOTSTRAP_ADMIN_NAME
@@ -267,6 +376,7 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
       nip: initialNip,
       role: 'admin',
       status: 'active',
+      workspaceId: PRIMARY_WORKSPACE_ID,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -282,11 +392,15 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
       nip: initialNip,
       role: 'admin',
       status: 'active',
+      workspaceId: PRIMARY_WORKSPACE_ID,
     };
   }
 
   const assignedRole: UserRole = isRuntimeAdminEmail ? 'admin' : 'operator';
   const assignedStatus: UserStatus = isRuntimeAdminEmail ? 'active' : 'pending';
+  const assignedWorkspaceId = isRuntimeAdminEmail
+    ? PRIMARY_WORKSPACE_ID
+    : UNASSIGNED_WORKSPACE_ID;
 
   try {
     await setDoc(accountRef, {
@@ -296,6 +410,7 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
       nip: initialNip,
       role: assignedRole,
       status: assignedStatus,
+      workspaceId: assignedWorkspaceId,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -310,16 +425,72 @@ export async function ensureUserAccountRecord(user: User): Promise<UserAccount> 
     nip: initialNip,
     role: assignedRole,
     status: assignedStatus,
+    workspaceId: assignedWorkspaceId,
   };
 }
 
-export async function listUserAccountsCloud(): Promise<UserAccount[]> {
+export async function listWorkspacesCloud(): Promise<Workspace[]> {
   try {
     const snap = await getDocs(
-      query(collection(db, 'user_accounts'), limit(200))
+      query(collection(db, 'workspaces'), limit(200))
     );
-    const list = snap.docs.map((d) => {
+    const list: Workspace[] = snap.docs.map((d) => {
       const raw = d.data();
+      return {
+        id: raw.id || d.id,
+        name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : d.id,
+        ownerUid: typeof raw.ownerUid === 'string' ? raw.ownerUid : '',
+        createdAt: timestampToIso(raw.createdAt),
+        updatedAt: timestampToIso(raw.updatedAt),
+      };
+    });
+    list.sort((a, b) => a.name.localeCompare(b.name, 'id'));
+    return list;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'workspaces');
+  }
+}
+
+export async function createWorkspaceMetaCloud(params: {
+  id: string;
+  name: string;
+  ownerUid?: string;
+  createdByUid: string;
+}): Promise<void> {
+  const path = `workspaces/${params.id}`;
+  try {
+    await setDoc(doc(db, 'workspaces', params.id), {
+      id: params.id,
+      name: params.name.trim().slice(0, 150) || 'Ruang Kerja Baru',
+      ownerUid: (params.ownerUid || '').slice(0, 128),
+      createdBy: params.createdByUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function listUserAccountsCloud(options?: {
+  isSuperAdmin: boolean;
+  workspaceId: string;
+}): Promise<UserAccount[]> {
+  try {
+    const q = options?.isSuperAdmin
+      ? query(collection(db, 'user_accounts'), limit(300))
+      : query(
+          collection(db, 'user_accounts'),
+          where('workspaceId', '==', normalizeWorkspaceId(options?.workspaceId)),
+          limit(200)
+        );
+    const snap = await getDocs(q);
+    const list: UserAccount[] = snap.docs.map((d) => {
+      const raw = d.data();
+      const rawWorkspaceId =
+        typeof raw.workspaceId === 'string' && raw.workspaceId.trim()
+          ? raw.workspaceId.trim()
+          : PRIMARY_WORKSPACE_ID;
       return {
         uid: raw.uid || d.id,
         email: raw.email || '',
@@ -329,6 +500,11 @@ export async function listUserAccountsCloud(): Promise<UserAccount[]> {
         status: (raw.status === 'active' || raw.status === 'disabled'
           ? raw.status
           : 'pending') as UserStatus,
+        workspaceId: rawWorkspaceId,
+        workspaceName:
+          typeof raw.workspaceName === 'string' && raw.workspaceName.trim()
+            ? raw.workspaceName.trim()
+            : undefined,
         createdAt: timestampToIso(raw.createdAt),
         updatedAt: timestampToIso(raw.updatedAt),
       };
@@ -347,19 +523,26 @@ export async function createUserAccountDocAsAdmin(params: {
   nip?: string;
   role: UserRole;
   status: UserStatus;
+  workspaceId: string;
+  workspaceName?: string;
 }): Promise<void> {
   const path = `user_accounts/${params.uid}`;
   try {
-    await setDoc(doc(db, 'user_accounts', params.uid), {
+    const payload: Record<string, unknown> = {
       uid: params.uid,
       email: params.email.trim().slice(0, 200),
       displayName: params.displayName.trim().slice(0, 150),
       nip: sanitizeNipForStorage(params.nip || ''),
       role: params.role,
       status: params.status,
+      workspaceId: normalizeWorkspaceId(params.workspaceId),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (params.workspaceName?.trim()) {
+      payload.workspaceName = params.workspaceName.trim().slice(0, 150);
+    }
+    await setDoc(doc(db, 'user_accounts', params.uid), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }
@@ -370,20 +553,33 @@ export async function updateUserAccountAsAdmin(
   updates: {
     displayName: string;
     nip?: string;
-    role: UserRole;
+    role?: UserRole;
     status: UserStatus;
+    workspaceId?: string;
+    workspaceName?: string;
+    isSuperAdminCaller?: boolean;
   }
 ): Promise<void> {
   const path = `user_accounts/${uid}`;
   try {
     const payload: Record<string, unknown> = {
       displayName: updates.displayName.trim().slice(0, 150),
-      role: updates.role,
       status: updates.status,
       updatedAt: serverTimestamp(),
     };
     if (typeof updates.nip === 'string') {
       payload.nip = sanitizeNipForStorage(updates.nip);
+    }
+    if (updates.isSuperAdminCaller) {
+      if (updates.role) {
+        payload.role = updates.role;
+      }
+      if (updates.workspaceId) {
+        payload.workspaceId = normalizeWorkspaceId(updates.workspaceId);
+      }
+      if (typeof updates.workspaceName === 'string') {
+        payload.workspaceName = updates.workspaceName.trim().slice(0, 150);
+      }
     }
     await updateDoc(doc(db, 'user_accounts', uid), payload);
   } catch (error) {
@@ -401,23 +597,31 @@ export async function deleteUserAccountAsAdmin(uid: string): Promise<void> {
 }
 
 /**
- * Shared School Data Loader (Anti-Reset Rule):
- * Reads /school_profile/main FIRST via getDoc.
- * Never overwrites existing Firestore data with defaultData.
- * Seeds defaultData ONLY if !profileSnap.exists().
+ * Shared School Data Loader (Multi-Workspace Aware, Anti-Reset Rule):
+ * - Activities are always loaded from the global /activities collection.
+ * - School Profile, Recipients, Archives, and Attachments are loaded from the
+ *   caller's isolated workspace (primary -> top-level; ws-... -> /workspaces/{wsId}/...).
+ * - Never overwrites existing Firestore data with defaultData.
  */
-export async function loadSharedSchoolData(uid: string): Promise<{
+export async function loadSharedSchoolData(
+  uid: string,
+  workspaceId?: string,
+  workspaceName?: string
+): Promise<{
   schoolProfile: SchoolProfile;
   activities: MasterActivity[];
   recipients: MasterRecipient[];
   archives: ArchivedSpjReport[];
 }> {
-  const profileRef = doc(db, 'school_profile', 'main');
+  const ws = normalizeWorkspaceId(workspaceId);
+  const isPrimary = isPrimaryWorkspace(ws);
+  const profilePath = `${workspacePrefix(ws)}school_profile/main`;
+  const profileRef = schoolProfileDocRef(ws);
   let profileSnap;
   try {
     profileSnap = await getDoc(profileRef);
   } catch (error) {
-    handleFirestoreError(error, OperationType.GET, 'school_profile/main');
+    handleFirestoreError(error, OperationType.GET, profilePath);
   }
 
   let schoolProfile: SchoolProfile;
@@ -428,18 +632,37 @@ export async function loadSharedSchoolData(uid: string): Promise<{
   if (profileSnap.exists()) {
     const raw = profileSnap.data();
     schoolProfile = {
-      schoolName: raw.schoolName ?? DEFAULT_SCHOOL_PROFILE.schoolName,
-      addressRegion: raw.addressRegion ?? DEFAULT_SCHOOL_PROFILE.addressRegion,
-      principalName: raw.principalName ?? DEFAULT_SCHOOL_PROFILE.principalName,
-      principalNip: raw.principalNip ?? DEFAULT_SCHOOL_PROFILE.principalNip,
-      treasurerName: raw.treasurerName ?? DEFAULT_SCHOOL_PROFILE.treasurerName,
-      treasurerNip: raw.treasurerNip ?? DEFAULT_SCHOOL_PROFILE.treasurerNip,
+      schoolName:
+        raw.schoolName ??
+        (isPrimary ? DEFAULT_SCHOOL_PROFILE.schoolName : workspaceName || 'Sekolah Baru'),
+      addressRegion:
+        raw.addressRegion ??
+        (isPrimary ? DEFAULT_SCHOOL_PROFILE.addressRegion : ''),
+      principalName:
+        raw.principalName ??
+        (isPrimary ? DEFAULT_SCHOOL_PROFILE.principalName : '-'),
+      principalNip:
+        raw.principalNip ??
+        (isPrimary ? DEFAULT_SCHOOL_PROFILE.principalNip : '-'),
+      treasurerName:
+        raw.treasurerName ??
+        (isPrimary ? DEFAULT_SCHOOL_PROFILE.treasurerName : '-'),
+      treasurerNip:
+        raw.treasurerNip ??
+        (isPrimary ? DEFAULT_SCHOOL_PROFILE.treasurerNip : '-'),
       letterheadLine1:
-        raw.letterheadLine1 ?? DEFAULT_SCHOOL_PROFILE.letterheadLine1,
+        raw.letterheadLine1 ??
+        (isPrimary
+          ? DEFAULT_SCHOOL_PROFILE.letterheadLine1
+          : 'PEMERINTAH KABUPATEN / KOTA'),
       letterheadLine2:
-        raw.letterheadLine2 ?? DEFAULT_SCHOOL_PROFILE.letterheadLine2,
+        raw.letterheadLine2 ??
+        (isPrimary ? DEFAULT_SCHOOL_PROFILE.letterheadLine2 : 'DINAS PENDIDIKAN'),
       letterheadLine3:
-        raw.letterheadLine3 ?? DEFAULT_SCHOOL_PROFILE.letterheadLine3,
+        raw.letterheadLine3 ??
+        (isPrimary
+          ? DEFAULT_SCHOOL_PROFILE.letterheadLine3
+          : (workspaceName || 'SEKOLAH BARU').toUpperCase()),
       letterheadSize1: normalizeLetterheadFontSize(
         raw.letterheadSize1,
         DEFAULT_SCHOOL_PROFILE.letterheadSize1
@@ -468,8 +691,8 @@ export async function loadSharedSchoolData(uid: string): Promise<{
     try {
       const [actSnap, recSnap, arcSnap] = await Promise.all([
         getDocs(query(collection(db, 'activities'), limit(500))),
-        getDocs(query(collection(db, 'recipients'), limit(500))),
-        getDocs(query(collection(db, 'archives'), limit(200))),
+        getDocs(query(recipientsColRef(ws), limit(500))),
+        getDocs(query(archivesColRef(ws), limit(200))),
       ]);
 
       activities = actSnap.docs.map((d) => {
@@ -514,6 +737,10 @@ export async function loadSharedSchoolData(uid: string): Promise<{
           roleStatus: data.roleStatus || 'Honorer',
           nipOrNuptk: data.nipOrNuptk || '-',
           bankAccount: data.bankAccount || '-',
+          signatureDataUrl:
+            typeof data.signatureDataUrl === 'string'
+              ? data.signatureDataUrl
+              : '',
         };
       });
 
@@ -581,8 +808,8 @@ export async function loadSharedSchoolData(uid: string): Promise<{
         'activities | recipients | archives'
       );
     }
-  } else {
-    // Seed initial shared school data ONLY when !profileSnap.exists()
+  } else if (isPrimary) {
+    // Seed initial primary workspace data ONLY when !profileSnap.exists()
     schoolProfile = {
       ...DEFAULT_SCHOOL_PROFILE,
       updatedAt: new Date().toISOString(),
@@ -618,7 +845,7 @@ export async function loadSharedSchoolData(uid: string): Promise<{
           })
         ),
         ...DEFAULT_RECIPIENTS.map((rec) =>
-          setDoc(doc(db, 'recipients', rec.id), {
+          setDoc(recipientDocRef(ws, rec.id), {
             id: rec.id,
             fullName: rec.fullName.slice(0, 200),
             roleStatus: rec.roleStatus.slice(0, 100),
@@ -632,7 +859,64 @@ export async function loadSharedSchoolData(uid: string): Promise<{
         ),
       ]);
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, 'school_profile/main');
+      handleFirestoreError(error, OperationType.WRITE, profilePath);
+    }
+  } else {
+    // New isolated workspace: initialize empty starter profile & load global activities only
+    const starterProfile = buildStarterWorkspaceProfile(workspaceName);
+    schoolProfile = {
+      ...starterProfile,
+      updatedAt: new Date().toISOString(),
+    };
+    recipients = [];
+    archives = [];
+
+    try {
+      await setDoc(profileRef, {
+        ...buildProfilePayload(starterProfile),
+        createdBy: uid,
+        updatedBy: uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      const actSnap = await getDocs(
+        query(collection(db, 'activities'), limit(500))
+      );
+      activities = actSnap.docs.map((d) => {
+        const data = d.data();
+        const arkasFallback = splitArkasCode(data.arkasCode || '');
+        const accountFallback = splitAccountCode(data.accountCode || '');
+        const activityCode =
+          typeof data.activityCode === 'string'
+            ? data.activityCode
+            : arkasFallback.activityCode;
+        const activityName =
+          typeof data.activityName === 'string'
+            ? data.activityName
+            : arkasFallback.activityName;
+        const accountNumber =
+          typeof data.accountNumber === 'string'
+            ? data.accountNumber
+            : accountFallback.accountNumber;
+        const accountName =
+          typeof data.accountName === 'string'
+            ? data.accountName
+            : accountFallback.accountName;
+        return {
+          id: data.id || d.id,
+          activityCode,
+          activityName,
+          arkasCode:
+            data.arkasCode || combineArkasCode(activityCode, activityName),
+          accountNumber,
+          accountName,
+          accountCode:
+            data.accountCode || combineAccountCode(accountNumber, accountName),
+          paymentDescription: data.paymentDescription || '',
+        };
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, profilePath);
     }
   }
 
@@ -641,10 +925,12 @@ export async function loadSharedSchoolData(uid: string): Promise<{
 
 export async function saveSchoolProfileCloud(
   uid: string,
-  profile: SchoolProfile
+  profile: SchoolProfile,
+  workspaceId?: string
 ): Promise<void> {
-  const path = 'school_profile/main';
-  const ref = doc(db, 'school_profile', 'main');
+  const ws = normalizeWorkspaceId(workspaceId);
+  const path = `${workspacePrefix(ws)}school_profile/main`;
+  const ref = schoolProfileDocRef(ws);
   try {
     const snap = await getDoc(ref);
     const payload = buildProfilePayload(profile);
@@ -738,13 +1024,24 @@ export async function deleteActivityCloud(activityId: string): Promise<void> {
   }
 }
 
+function sanitizeSignatureDataUrl(raw?: string): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (trimmed.length > 150_000) return '';
+  return /^data:image\/(png|jpeg|webp);base64,/.test(trimmed) ? trimmed : '';
+}
+
 export async function upsertRecipientCloud(
   uid: string,
   recipient: MasterRecipient,
-  isNew: boolean
+  isNew: boolean,
+  workspaceId?: string
 ): Promise<void> {
-  const path = `recipients/${recipient.id}`;
-  const ref = doc(db, 'recipients', recipient.id);
+  const ws = normalizeWorkspaceId(workspaceId);
+  const path = `${workspacePrefix(ws)}recipients/${recipient.id}`;
+  const ref = recipientDocRef(ws, recipient.id);
+  const signatureDataUrl = sanitizeSignatureDataUrl(recipient.signatureDataUrl);
   try {
     if (isNew) {
       await setDoc(ref, {
@@ -753,6 +1050,7 @@ export async function upsertRecipientCloud(
         roleStatus: (recipient.roleStatus.trim() || 'Honorer').slice(0, 100),
         nipOrNuptk: (recipient.nipOrNuptk.trim() || '-').slice(0, 100),
         bankAccount: (recipient.bankAccount.trim() || '-').slice(0, 100),
+        signatureDataUrl,
         createdBy: uid,
         updatedBy: uid,
         createdAt: serverTimestamp(),
@@ -764,6 +1062,7 @@ export async function upsertRecipientCloud(
         roleStatus: (recipient.roleStatus.trim() || 'Honorer').slice(0, 100),
         nipOrNuptk: (recipient.nipOrNuptk.trim() || '-').slice(0, 100),
         bankAccount: (recipient.bankAccount.trim() || '-').slice(0, 100),
+        signatureDataUrl,
         updatedBy: uid,
         updatedAt: serverTimestamp(),
       });
@@ -777,10 +1076,14 @@ export async function upsertRecipientCloud(
   }
 }
 
-export async function deleteRecipientCloud(recipientId: string): Promise<void> {
-  const path = `recipients/${recipientId}`;
+export async function deleteRecipientCloud(
+  recipientId: string,
+  workspaceId?: string
+): Promise<void> {
+  const ws = normalizeWorkspaceId(workspaceId);
+  const path = `${workspacePrefix(ws)}recipients/${recipientId}`;
   try {
-    await deleteDoc(doc(db, 'recipients', recipientId));
+    await deleteDoc(recipientDocRef(ws, recipientId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
@@ -789,10 +1092,12 @@ export async function deleteRecipientCloud(recipientId: string): Promise<void> {
 export async function saveArchiveCloud(
   uid: string,
   report: ArchivedSpjReport,
-  isExisting: boolean
+  isExisting: boolean,
+  workspaceId?: string
 ): Promise<void> {
-  const path = `archives/${report.id}`;
-  const ref = doc(db, 'archives', report.id);
+  const ws = normalizeWorkspaceId(workspaceId);
+  const path = `${workspacePrefix(ws)}archives/${report.id}`;
+  const ref = archiveDocRef(ws, report.id);
   const activityCode = (report.activityCode || '').trim().slice(0, 100);
   const activityName = (report.activityName || '').trim().slice(0, 250);
   const arkasCode = (
@@ -879,12 +1184,14 @@ function normalizeAttachmentMime(raw: unknown): ReportAttachmentMimeType {
 }
 
 export async function listArchiveAttachmentsCloud(
-  reportId: string
+  reportId: string,
+  workspaceId?: string
 ): Promise<ReportAttachment[]> {
-  const path = `archives/${reportId}/attachments`;
+  const ws = normalizeWorkspaceId(workspaceId);
+  const path = `${workspacePrefix(ws)}archives/${reportId}/attachments`;
   try {
     const q = query(
-      collection(db, 'archives', reportId, 'attachments'),
+      attachmentsColRef(ws, reportId),
       where('reportId', '==', reportId),
       limit(20)
     );
@@ -911,15 +1218,17 @@ export async function listArchiveAttachmentsCloud(
 export async function syncArchiveAttachmentsCloud(
   uid: string,
   reportId: string,
-  attachments: ReportAttachment[]
+  attachments: ReportAttachment[],
+  workspaceId?: string
 ): Promise<void> {
-  const parentPath = `archives/${reportId}/attachments`;
+  const ws = normalizeWorkspaceId(workspaceId);
+  const parentPath = `${workspacePrefix(ws)}archives/${reportId}/attachments`;
   const bounded = attachments.slice(0, 10);
 
   let existingDocs: { id: string; caption: string; fileName: string; dataUrl: string }[] = [];
   try {
     const q = query(
-      collection(db, 'archives', reportId, 'attachments'),
+      attachmentsColRef(ws, reportId),
       where('reportId', '==', reportId),
       limit(50)
     );
@@ -943,7 +1252,7 @@ export async function syncArchiveAttachmentsCloud(
   const ops: Promise<void>[] = [];
 
   for (const att of bounded) {
-    const attRef = doc(db, 'archives', reportId, 'attachments', att.id);
+    const attRef = attachmentDocRef(ws, reportId, att.id);
     const fileName = (att.fileName.trim() || 'lampiran').slice(0, 200);
     const caption = (att.caption || '').trim().slice(0, 250);
     const mimeType = normalizeAttachmentMime(att.mimeType);
@@ -996,7 +1305,7 @@ export async function syncArchiveAttachmentsCloud(
   for (const prev of existingDocs) {
     if (!nextIds.has(prev.id)) {
       ops.push(
-        deleteDoc(doc(db, 'archives', reportId, 'attachments', prev.id)).catch(
+        deleteDoc(attachmentDocRef(ws, reportId, prev.id)).catch(
           (error) =>
             handleFirestoreError(
               error,
@@ -1011,12 +1320,16 @@ export async function syncArchiveAttachmentsCloud(
   await Promise.all(ops);
 }
 
-export async function deleteArchiveCloud(reportId: string): Promise<void> {
-  const path = `archives/${reportId}`;
+export async function deleteArchiveCloud(
+  reportId: string,
+  workspaceId?: string
+): Promise<void> {
+  const ws = normalizeWorkspaceId(workspaceId);
+  const path = `${workspacePrefix(ws)}archives/${reportId}`;
   try {
     // Delete subcollection attachments first while parent doc still exists for rules check
     const attQuery = query(
-      collection(db, 'archives', reportId, 'attachments'),
+      attachmentsColRef(ws, reportId),
       where('reportId', '==', reportId),
       limit(50)
     );
@@ -1024,7 +1337,7 @@ export async function deleteArchiveCloud(reportId: string): Promise<void> {
     if (!attSnap.empty) {
       await Promise.all(attSnap.docs.map((d) => deleteDoc(d.ref)));
     }
-    await deleteDoc(doc(db, 'archives', reportId));
+    await deleteDoc(archiveDocRef(ws, reportId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

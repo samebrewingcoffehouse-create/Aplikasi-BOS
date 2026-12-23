@@ -33,13 +33,16 @@ import {
   AutoLogoutHours,
   DEFAULT_AUTO_LOGOUT_HOURS,
   INACTIVITY_WARNING_MS,
+  PRIMARY_WORKSPACE_ID,
   STORAGE_KEY_LAST_ACTIVITY,
   STORAGE_KEY_LOGOUT_SIGNAL,
   STORAGE_KEY_TIMEOUT_HOURS,
+  UNASSIGNED_WORKSPACE_ID,
   broadcastLogoutSignal,
   clearLastActivityAt,
   formatNipDisplay,
   getStoredAutoLogoutHours,
+  isSuperAdminEmail,
   isValidAutoLogoutHours,
   readLastActivityAt,
   setStoredAutoLogoutHours,
@@ -59,6 +62,7 @@ import {
   ensureUserAccountRecord,
   listArchiveAttachmentsCloud,
   listUserAccountsCloud,
+  listWorkspacesCloud,
   loadSharedSchoolData,
   saveArchiveCloud,
   saveSchoolProfileCloud,
@@ -87,13 +91,13 @@ import {
   SessionLogoutNotice,
   SpjReportDraft,
   UserAccount,
+  Workspace,
 } from '@/lib/types';
 import AccountStatusGate from './AccountStatusGate';
 import DocumentPreview from './DocumentPreview';
 import ErrorBoundary from './ErrorBoundary';
 import InactivityWarningModal from './InactivityWarningModal';
 import LoginPage from './LoginPage';
-import NipLoginGate from './NipLoginGate';
 import TabDashboard from './TabDashboard';
 import Tab1ReportBuilder from './Tab1ReportBuilder';
 import Tab2MasterActivities from './Tab2MasterActivities';
@@ -130,9 +134,6 @@ function WorkspaceInner() {
   const [authReady, setAuthReady] = useState(false);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [userAccount, setUserAccount] = useState<UserAccount | null>(null);
-  const [verifiedOperator, setVerifiedOperator] = useState<UserAccount | null>(
-    null
-  );
   const [logoutNotice, setLogoutNotice] = useState<SessionLogoutNotice | null>(
     null
   );
@@ -163,6 +164,7 @@ function WorkspaceInner() {
     useState<MasterRecipient[]>(DEFAULT_RECIPIENTS);
   const [archives, setArchives] = useState<ArchivedSpjReport[]>([]);
   const [managedUsers, setManagedUsers] = useState<UserAccount[]>([]);
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [draft, setDraft] = useState<SpjReportDraft>(() =>
     createInitialReportDraft(DEFAULT_ACTIVITIES, DEFAULT_RECIPIENTS)
   );
@@ -225,7 +227,6 @@ function WorkspaceInner() {
       if (!uid || !currentUser) {
         if (!cancelled) {
           setUserAccount(null);
-          setVerifiedOperator(null);
           setManagedUsers([]);
           setIsWorkspaceLoading(false);
         }
@@ -235,7 +236,6 @@ function WorkspaceInner() {
       if (!emailVerified) {
         if (!cancelled) {
           setUserAccount(null);
-          setVerifiedOperator(null);
           setIsWorkspaceLoading(false);
         }
         return;
@@ -257,8 +257,8 @@ function WorkspaceInner() {
             broadcastLogoutSignal();
             setActiveTab('report');
             setUserAccount(null);
-            setVerifiedOperator(null);
             setManagedUsers([]);
+            setWorkspaces([]);
             setAttachments([]);
             setWarningRemainingMs(null);
             warningOpenRef.current = false;
@@ -290,17 +290,31 @@ function WorkspaceInner() {
           return;
         }
 
-        if (account.status !== 'active') {
+        if (
+          account.status !== 'active' ||
+          account.workspaceId === UNASSIGNED_WORKSPACE_ID
+        ) {
           setUserAccount(account);
           setIsWorkspaceLoading(false);
           return;
         }
 
-        const [sharedData, usersList] = await Promise.all([
-          loadSharedSchoolData(uid),
+        const callerIsSuperAdmin = isSuperAdminEmail(currentUser.email);
+        const callerWorkspaceId = callerIsSuperAdmin
+          ? PRIMARY_WORKSPACE_ID
+          : account.workspaceId || PRIMARY_WORKSPACE_ID;
+
+        const [sharedData, usersList, wsList] = await Promise.all([
+          loadSharedSchoolData(uid, callerWorkspaceId, account.workspaceName),
           account.role === 'admin'
-            ? listUserAccountsCloud()
+            ? listUserAccountsCloud({
+                isSuperAdmin: callerIsSuperAdmin,
+                workspaceId: callerWorkspaceId,
+              })
             : Promise.resolve([] as UserAccount[]),
+          callerIsSuperAdmin
+            ? listWorkspacesCloud()
+            : Promise.resolve([] as Workspace[]),
         ]);
 
         if (cancelled || isLoggingOutRef.current || auth.currentUser?.uid !== uid) {
@@ -311,6 +325,7 @@ function WorkspaceInner() {
         setRecipients(sharedData.recipients);
         setArchives(sharedData.archives);
         setManagedUsers(usersList);
+        setWorkspaces(wsList);
         setDraft(
           createInitialReportDraft(sharedData.activities, sharedData.recipients)
         );
@@ -359,12 +374,22 @@ function WorkspaceInner() {
 
   const handleRefreshManagedUsers = async () => {
     if (userAccount?.role !== 'admin' || !auth.currentUser) return;
-    const list = await listUserAccountsCloud();
+    const callerIsSuperAdmin = isSuperAdminEmail(auth.currentUser.email);
+    const callerWorkspaceId = callerIsSuperAdmin
+      ? PRIMARY_WORKSPACE_ID
+      : userAccount.workspaceId || PRIMARY_WORKSPACE_ID;
+    const [list, wsList] = await Promise.all([
+      listUserAccountsCloud({
+        isSuperAdmin: callerIsSuperAdmin,
+        workspaceId: callerWorkspaceId,
+      }),
+      callerIsSuperAdmin
+        ? listWorkspacesCloud()
+        : Promise.resolve([] as Workspace[]),
+    ]);
     setManagedUsers(list);
+    setWorkspaces(wsList);
     setUserAccount((prev) =>
-      prev ? list.find((u) => u.uid === prev.uid) ?? prev : prev
-    );
-    setVerifiedOperator((prev) =>
       prev ? list.find((u) => u.uid === prev.uid) ?? prev : prev
     );
   };
@@ -384,8 +409,8 @@ function WorkspaceInner() {
         }
         setActiveTab('report');
         setUserAccount(null);
-        setVerifiedOperator(null);
         setManagedUsers([]);
+        setWorkspaces([]);
         setAttachments([]);
         setWarningRemainingMs(null);
         warningOpenRef.current = false;
@@ -710,9 +735,17 @@ function WorkspaceInner() {
     };
   };
 
-  // Automatic Firestore CRUD Handlers (Shared School Collections)
+  // Automatic Firestore CRUD Handlers (Global Activities + Isolated Workspace Collections)
+  const activeWorkspaceId = isSuperAdminEmail(currentUser?.email)
+    ? PRIMARY_WORKSPACE_ID
+    : userAccount?.workspaceId || PRIMARY_WORKSPACE_ID;
+
   const handleSaveActivities = async (next: MasterActivity[]) => {
     if (!uid) return;
+    if (!isSuperAdminEmail(currentUser?.email)) {
+      showToast('error', 'Hanya Admin Utama (Admin 1) yang dapat mengubah Master Kegiatan.');
+      return;
+    }
     const previous = activities;
     const previousDraft = draft;
     const prevMap = new Map(previous.map((a) => [a.id, a]));
@@ -745,7 +778,7 @@ function WorkspaceInner() {
         }
       }
       await Promise.all(ops);
-      showToast('success', 'Master Kegiatan otomatis tersimpan ke Firebase.');
+      showToast('success', 'Master Kegiatan bersama tersimpan ke Firebase.');
     } catch (err) {
       setActivities(previous);
       setDraft(previousDraft);
@@ -772,19 +805,20 @@ function WorkspaceInner() {
       for (const item of next) {
         const prev = prevMap.get(item.id);
         if (!prev) {
-          ops.push(upsertRecipientCloud(uid, item, true));
+          ops.push(upsertRecipientCloud(uid, item, true, activeWorkspaceId));
         } else if (
           prev.fullName !== item.fullName ||
           prev.roleStatus !== item.roleStatus ||
           prev.nipOrNuptk !== item.nipOrNuptk ||
-          prev.bankAccount !== item.bankAccount
+          prev.bankAccount !== item.bankAccount ||
+          (prev.signatureDataUrl || '') !== (item.signatureDataUrl || '')
         ) {
-          ops.push(upsertRecipientCloud(uid, item, false));
+          ops.push(upsertRecipientCloud(uid, item, false, activeWorkspaceId));
         }
       }
       for (const prev of previous) {
         if (!nextMap.has(prev.id)) {
-          ops.push(deleteRecipientCloud(prev.id));
+          ops.push(deleteRecipientCloud(prev.id, activeWorkspaceId));
         }
       }
       await Promise.all(ops);
@@ -809,7 +843,7 @@ function WorkspaceInner() {
     setSchoolProfile(withTime);
 
     try {
-      await saveSchoolProfileCloud(uid, withTime);
+      await saveSchoolProfileCloud(uid, withTime, activeWorkspaceId);
       showToast(
         'success',
         'Profil Sekolah & Logo otomatis tersimpan ke Firebase.'
@@ -873,8 +907,13 @@ function WorkspaceInner() {
         attachmentCount: attachments.length,
       };
 
-      await saveArchiveCloud(uid, archiveRecord, isExisting);
-      await syncArchiveAttachmentsCloud(uid, reportId, attachments);
+      await saveArchiveCloud(uid, archiveRecord, isExisting, activeWorkspaceId);
+      await syncArchiveAttachmentsCloud(
+        uid,
+        reportId,
+        attachments,
+        activeWorkspaceId
+      );
 
       const nextArchives = [
         archiveRecord,
@@ -929,7 +968,7 @@ function WorkspaceInner() {
     showToast('success', 'Laporan dimuat ke Pratinjau. Siap dicetak atau diedit.');
     if ((report.attachmentCount ?? 0) > 0) {
       setIsLoadingAttachments(true);
-      void listArchiveAttachmentsCloud(report.id)
+      void listArchiveAttachmentsCloud(report.id, activeWorkspaceId)
         .then((loaded) => {
           setAttachments(loaded);
         })
@@ -950,7 +989,7 @@ function WorkspaceInner() {
   const handleDeleteArchive = async (reportId: string) => {
     setArchives(archives.filter((a) => a.id !== reportId));
     try {
-      await deleteArchiveCloud(reportId);
+      await deleteArchiveCloud(reportId, activeWorkspaceId);
       showToast('success', 'Laporan dihapus dari Cloud Firebase.');
     } catch (err) {
       showToast(
@@ -1004,11 +1043,12 @@ function WorkspaceInner() {
     );
   }
 
-  // Gate 4: Email Verification & Admin Approval Check
+  // Gate 4: Email Verification, Workspace Assignment & Admin Approval Check
   if (
     !currentUser.emailVerified ||
     !userAccount ||
-    userAccount.status !== 'active'
+    userAccount.status !== 'active' ||
+    userAccount.workspaceId === UNASSIGNED_WORKSPACE_ID
   ) {
     return (
       <AccountStatusGate
@@ -1019,45 +1059,18 @@ function WorkspaceInner() {
     );
   }
 
-  // Gate 5: Login Nama & NIP sebelum masuk ke Menu Utama
-  if (!verifiedOperator) {
-    return (
-      <>
-        <NipLoginGate
-          currentAccount={userAccount}
-          directoryUsers={managedUsers}
-          autoLogoutHours={autoLogoutHours}
-          logoutNotice={logoutNotice}
-          onUnlock={(matched) => {
-            const now = Date.now();
-            lastActivityRef.current = now;
-            lastPersistedActivityRef.current = now;
-            writeLastActivityAt(now);
-            setLogoutNotice(null);
-            setWarningRemainingMs(null);
-            warningOpenRef.current = false;
-            setVerifiedOperator(matched);
-            showToast(
-              'success',
-              `Selamat datang, ${matched.displayName}.`
-            );
-          }}
-          onSwitchEmailAccount={handleSignOut}
-        />
-        {warningRemainingMs !== null && (
-          <InactivityWarningModal
-            remainingMs={warningRemainingMs}
-            autoLogoutHours={autoLogoutHours}
-            onStaySignedIn={handleStaySignedIn}
-            onLogoutNow={handleSignOut}
-          />
-        )}
-      </>
-    );
-  }
-
-  const activeUserDisplay = verifiedOperator;
-  const isAdmin = userAccount.role === 'admin';
+  const activeUserDisplay = userAccount;
+  const isSuperAdmin = isSuperAdminEmail(currentUser.email);
+  const isAdmin = userAccount.role === 'admin' || isSuperAdmin;
+  const activeWorkspaceLabel =
+    activeWorkspaceId === PRIMARY_WORKSPACE_ID
+      ? schoolProfile.schoolName || 'Ruang Kerja Utama'
+      : userAccount.workspaceName || schoolProfile.schoolName || 'Ruang Kerja Sekolah';
+  const activeRoleLabel = isSuperAdmin
+    ? 'Admin Utama'
+    : userAccount.role === 'admin'
+      ? 'Admin Ruang Kerja'
+      : 'Operator / Bendahara';
   const pendingUsersCount = managedUsers.filter(
     (u) => u.status === 'pending'
   ).length;
@@ -1222,9 +1235,7 @@ function WorkspaceInner() {
                     {activeUserDisplay.displayName}
                   </div>
                   <div className="text-[10px] text-slate-500 truncate">
-                    {activeUserDisplay.role === 'admin'
-                      ? 'Admin Utama'
-                      : 'Operator / Bendahara'}
+                    {activeRoleLabel}
                   </div>
                   {activeUserDisplay.nip && (
                     <div className="text-[10px] font-mono text-slate-400 truncate flex items-center gap-1">
@@ -1316,9 +1327,7 @@ function WorkspaceInner() {
                       {activeUserDisplay.displayName}
                     </div>
                     <div className="text-[10px] text-slate-500 truncate">
-                      {activeUserDisplay.role === 'admin'
-                        ? 'Admin Utama'
-                        : 'Operator / Bendahara'}
+                      {activeRoleLabel}
                       {activeUserDisplay.nip
                         ? ` · ${formatNipDisplay(activeUserDisplay.nip)}`
                         : ''}
@@ -1363,7 +1372,7 @@ function WorkspaceInner() {
                   /
                 </span>
                 <span className="hidden md:inline text-[11px] font-medium text-slate-500 truncate max-w-[260px]">
-                  {schoolProfile.schoolName}
+                  {activeWorkspaceLabel}
                 </span>
               </div>
             </div>
@@ -1430,6 +1439,7 @@ function WorkspaceInner() {
             >
             {currentTab === 'dashboard' && (
               <TabDashboard
+                workspaceId={activeWorkspaceId}
                 archives={archives}
                 onLoadArchiveAndOpen={(report) => {
                   handleLoadArchive(report);
@@ -1473,6 +1483,7 @@ function WorkspaceInner() {
             {currentTab === 'activities' && (
               <Tab2MasterActivities
                 activities={activities}
+                canEdit={isSuperAdmin}
                 onSaveActivities={handleSaveActivities}
               />
             )}
@@ -1495,6 +1506,10 @@ function WorkspaceInner() {
             {currentTab === 'users' && isAdmin && (
               <Tab5UserManagement
                 currentAdminUid={userAccount.uid}
+                currentWorkspaceId={activeWorkspaceId}
+                currentWorkspaceName={activeWorkspaceLabel}
+                isSuperAdmin={isSuperAdmin}
+                workspaces={workspaces}
                 users={managedUsers}
                 onUsersChanged={handleRefreshManagedUsers}
                 onNotify={showToast}
@@ -1510,6 +1525,7 @@ function WorkspaceInner() {
             <DocumentPreview
               profile={schoolProfile}
               draft={draft}
+              recipients={recipients}
               paperSize={paperSize}
               attachments={attachments}
               includeAttachmentsInPrint={true}

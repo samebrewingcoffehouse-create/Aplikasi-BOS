@@ -380,6 +380,35 @@ export function deriveActivityShortName(arkasCode: string): string {
   return activityName || arkasCode.trim();
 }
 
+type SupportedRasterMime = 'image/png' | 'image/jpeg' | 'image/webp';
+
+function encodeIfSupported(
+  canvas: HTMLCanvasElement,
+  mimeType: SupportedRasterMime,
+  quality?: number
+): { dataUrl: string; mimeType: SupportedRasterMime } | null {
+  const dataUrl =
+    typeof quality === 'number'
+      ? canvas.toDataURL(mimeType, quality)
+      : canvas.toDataURL(mimeType);
+  if (!dataUrl.startsWith(`data:${mimeType};`)) {
+    return null;
+  }
+  return { dataUrl, mimeType };
+}
+
+function pickSmallerCandidate<T extends { dataUrl: string }>(
+  current: T | null,
+  next: T | null
+): T | null {
+  if (!next) return current;
+  if (!current) return next;
+  return next.dataUrl.length < current.dataUrl.length ? next : current;
+}
+
+const TARGET_LOGO_DATA_URL_LENGTH = 80_000;
+const MAX_LOGO_DATA_URL_LENGTH = 160_000;
+
 export function compressImageToDataUrl(file: File, maxDimension = 200): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -388,28 +417,70 @@ export function compressImageToDataUrl(file: File, maxDimension = 200): Promise<
       const img = new window.Image();
       img.onerror = () => reject(new Error('Berkas bukan gambar yang valid.'));
       img.onload = () => {
-        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
+        const dims = Array.from(
+          new Set([maxDimension, Math.min(maxDimension, 160)])
+        );
+        let best: { dataUrl: string; mimeType: SupportedRasterMime } | null =
+          null;
+
+        for (const dim of dims) {
+          const scale = Math.min(1, dim / Math.max(img.width, img.height));
+          const targetWidth = Math.max(1, Math.round(img.width * scale));
+          const targetHeight = Math.max(1, Math.round(img.height * scale));
+
+          const canvas = document.createElement('canvas');
+          canvas.width = targetWidth;
+          canvas.height = targetHeight;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Canvas tidak tersedia di browser.'));
+            return;
+          }
+          ctx.clearRect(0, 0, targetWidth, targetHeight);
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+          // Compare transparent WebP and PNG to preserve crest transparency while minimizing size
+          const webpCandidate = encodeIfSupported(canvas, 'image/webp', 0.82);
+          const pngCandidate = encodeIfSupported(canvas, 'image/png');
+          best = pickSmallerCandidate(best, webpCandidate);
+          best = pickSmallerCandidate(best, pngCandidate);
+
+          if (best && best.dataUrl.length <= TARGET_LOGO_DATA_URL_LENGTH) {
+            resolve(best.dataUrl);
+            return;
+          }
+        }
+
+        if (best && best.dataUrl.length <= MAX_LOGO_DATA_URL_LENGTH) {
+          resolve(best.dataUrl);
+          return;
+        }
+
+        // Last-resort JPEG fallback on white background to keep Firestore doc compact
+        const fallbackDim = Math.min(maxDimension, 160);
+        const scale = Math.min(
+          1,
+          fallbackDim / Math.max(img.width, img.height)
+        );
         const targetWidth = Math.max(1, Math.round(img.width * scale));
         const targetHeight = Math.max(1, Math.round(img.height * scale));
-
         const canvas = document.createElement('canvas');
         canvas.width = targetWidth;
         canvas.height = targetHeight;
         const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas tidak tersedia di browser.'));
+        if (ctx) {
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, targetWidth, targetHeight);
+          ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+          const jpegCandidate = encodeIfSupported(canvas, 'image/jpeg', 0.8);
+          best = pickSmallerCandidate(best, jpegCandidate);
+        }
+
+        if (best) {
+          resolve(best.dataUrl);
           return;
         }
-        ctx.clearRect(0, 0, targetWidth, targetHeight);
-        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-        // Prefer PNG to preserve transparent backgrounds on official crests/logos
-        let dataUrl = canvas.toDataURL('image/png');
-        // Fallback to WebP if PNG exceeds ~120KB so Firestore doc stays lightweight
-        if (dataUrl.length > 160_000) {
-          dataUrl = canvas.toDataURL('image/webp', 0.85);
-        }
-        resolve(dataUrl);
+        reject(new Error('Gagal mengompresi gambar logo.'));
       };
       img.src = String(reader.result);
     };
@@ -417,6 +488,7 @@ export function compressImageToDataUrl(file: File, maxDimension = 200): Promise<
   });
 }
 
+export const TARGET_SIGNATURE_DATA_URL_LENGTH = 80_000;
 export const MAX_SIGNATURE_DATA_URL_LENGTH = 150_000;
 
 export function compressSignatureToDataUrl(
@@ -431,7 +503,14 @@ export function compressSignatureToDataUrl(
       img.onerror = () =>
         reject(new Error('Berkas tanda tangan bukan gambar yang valid.'));
       img.onload = () => {
-        const dims = [maxDimension, 280, 220];
+        const dims = Array.from(new Set([maxDimension, 280, 220]));
+        let bestTransparent: {
+          dataUrl: string;
+          mimeType: SupportedRasterMime;
+        } | null = null;
+        let bestJpeg: { dataUrl: string; mimeType: SupportedRasterMime } | null =
+          null;
+
         for (const dim of dims) {
           const scale = Math.min(1, dim / Math.max(img.width, img.height));
           const targetWidth = Math.max(1, Math.round(img.width * scale));
@@ -447,26 +526,33 @@ export function compressSignatureToDataUrl(
           ctx.clearRect(0, 0, targetWidth, targetHeight);
           ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-          const pngUrl = canvas.toDataURL('image/png');
-          if (pngUrl.length <= MAX_SIGNATURE_DATA_URL_LENGTH) {
-            resolve(pngUrl);
-            return;
-          }
+          const webpCandidate = encodeIfSupported(canvas, 'image/webp', 0.82);
+          const pngCandidate = encodeIfSupported(canvas, 'image/png');
+          bestTransparent = pickSmallerCandidate(bestTransparent, webpCandidate);
+          bestTransparent = pickSmallerCandidate(bestTransparent, pngCandidate);
 
-          const webpUrl = canvas.toDataURL('image/webp', 0.85);
-          if (webpUrl.length <= MAX_SIGNATURE_DATA_URL_LENGTH) {
-            resolve(webpUrl);
+          if (
+            bestTransparent &&
+            bestTransparent.dataUrl.length <= TARGET_SIGNATURE_DATA_URL_LENGTH
+          ) {
+            resolve(bestTransparent.dataUrl);
             return;
           }
 
           ctx.fillStyle = '#FFFFFF';
           ctx.fillRect(0, 0, targetWidth, targetHeight);
           ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-          const jpegUrl = canvas.toDataURL('image/jpeg', 0.82);
-          if (jpegUrl.length <= MAX_SIGNATURE_DATA_URL_LENGTH) {
-            resolve(jpegUrl);
-            return;
-          }
+          const jpegCandidate = encodeIfSupported(canvas, 'image/jpeg', 0.78);
+          bestJpeg = pickSmallerCandidate(bestJpeg, jpegCandidate);
+        }
+
+        const bestOverall = pickSmallerCandidate(bestTransparent, bestJpeg);
+        if (
+          bestOverall &&
+          bestOverall.dataUrl.length <= MAX_SIGNATURE_DATA_URL_LENGTH
+        ) {
+          resolve(bestOverall.dataUrl);
+          return;
         }
 
         reject(
@@ -721,10 +807,13 @@ export function estimateDataUrlBytes(dataUrl: string): number {
   return Math.max(1, Math.round((base64.length * 3) / 4));
 }
 
+export const TARGET_ATTACHMENT_DATA_URL_LENGTH = 220_000; // ~160 KB raw
+
 export function compressAttachmentImage(file: File): Promise<{
   dataUrl: string;
   mimeType: 'image/jpeg' | 'image/webp';
   sizeBytes: number;
+  originalSizeBytes: number;
 }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -734,11 +823,16 @@ export function compressAttachmentImage(file: File): Promise<{
       img.onerror = () => reject(new Error('Berkas gambar tidak valid.'));
       img.onload = () => {
         const attempts = [
-          { maxDim: 1400, quality: 0.8 },
-          { maxDim: 1200, quality: 0.72 },
-          { maxDim: 1000, quality: 0.62 },
-          { maxDim: 800, quality: 0.55 },
+          { maxDim: 1100, quality: 0.72 },
+          { maxDim: 960, quality: 0.62 },
+          { maxDim: 820, quality: 0.54 },
+          { maxDim: 720, quality: 0.48 },
         ];
+
+        let best: {
+          dataUrl: string;
+          mimeType: 'image/jpeg' | 'image/webp';
+        } | null = null;
 
         for (const attempt of attempts) {
           const scale = Math.min(
@@ -759,25 +853,49 @@ export function compressAttachmentImage(file: File): Promise<{
           ctx.fillRect(0, 0, targetWidth, targetHeight);
           ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-          const jpegUrl = canvas.toDataURL('image/jpeg', attempt.quality);
-          if (jpegUrl.length <= MAX_ATTACHMENT_DATA_URL_LENGTH) {
-            resolve({
-              dataUrl: jpegUrl,
+          const jpegCandidate = encodeIfSupported(
+            canvas,
+            'image/jpeg',
+            attempt.quality
+          );
+          if (jpegCandidate && jpegCandidate.mimeType === 'image/jpeg') {
+            best = pickSmallerCandidate(best, {
+              dataUrl: jpegCandidate.dataUrl,
               mimeType: 'image/jpeg',
-              sizeBytes: estimateDataUrlBytes(jpegUrl),
             });
-            return;
           }
 
-          const webpUrl = canvas.toDataURL('image/webp', attempt.quality);
-          if (webpUrl.length <= MAX_ATTACHMENT_DATA_URL_LENGTH) {
-            resolve({
-              dataUrl: webpUrl,
+          const webpCandidate = encodeIfSupported(
+            canvas,
+            'image/webp',
+            attempt.quality
+          );
+          if (webpCandidate && webpCandidate.mimeType === 'image/webp') {
+            best = pickSmallerCandidate(best, {
+              dataUrl: webpCandidate.dataUrl,
               mimeType: 'image/webp',
-              sizeBytes: estimateDataUrlBytes(webpUrl),
+            });
+          }
+
+          if (best && best.dataUrl.length <= TARGET_ATTACHMENT_DATA_URL_LENGTH) {
+            resolve({
+              dataUrl: best.dataUrl,
+              mimeType: best.mimeType,
+              sizeBytes: estimateDataUrlBytes(best.dataUrl),
+              originalSizeBytes: file.size,
             });
             return;
           }
+        }
+
+        if (best && best.dataUrl.length <= MAX_ATTACHMENT_DATA_URL_LENGTH) {
+          resolve({
+            dataUrl: best.dataUrl,
+            mimeType: best.mimeType,
+            sizeBytes: estimateDataUrlBytes(best.dataUrl),
+            originalSizeBytes: file.size,
+          });
+          return;
         }
 
         reject(

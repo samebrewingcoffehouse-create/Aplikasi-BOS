@@ -48,6 +48,15 @@
           "type": "string",
           "enum": ["pending", "active", "disabled"]
         },
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "workspaceName": {
+          "type": "string",
+          "maxLength": 150
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -58,6 +67,39 @@
         }
       },
       "required": ["uid", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Metadata ruang kerja terisolasi milik seorang Admin (sekolah/bendahara).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "createdBy", "createdAt", "updatedAt"]
     },
     "SchoolProfile": {
       "title": "SchoolProfile",
@@ -158,6 +200,11 @@
         "roleStatus": { "type": "string", "maxLength": 100 },
         "nipOrNuptk": { "type": "string", "maxLength": 100 },
         "bankAccount": { "type": "string", "maxLength": 100 },
+        "signatureDataUrl": {
+          "type": "string",
+          "maxLength": 150000,
+          "pattern": "^(|data:image/(png|jpeg|webp);base64,.*)$"
+        },
         "createdBy": { "type": "string", "maxLength": 128 },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -291,19 +338,39 @@
     },
     "/activities/{activityId}": {
       "schema": { "$ref": "#/entities/MasterActivity" },
-      "description": "Koleksi bersama Master Kegiatan ARKAS sekolah."
+      "description": "Koleksi global bersama Master Kegiatan ARKAS (baca semua akun aktif, ubah khusus Admin Utama)."
     },
     "/recipients/{recipientId}": {
       "schema": { "$ref": "#/entities/MasterRecipient" },
-      "description": "Koleksi bersama Master Penerima honorarium sekolah."
+      "description": "Koleksi Master Penerima honorarium milik ruang kerja utama (Admin 1)."
     },
     "/archives/{reportId}": {
       "schema": { "$ref": "#/entities/ArchivedSpjReport" },
-      "description": "Koleksi bersama laporan SPJ & Kwitansi BOSP yang tersimpan."
+      "description": "Koleksi laporan SPJ & Kwitansi BOSP milik ruang kerja utama (Admin 1)."
     },
     "/archives/{reportId}/attachments/{attachmentId}": {
       "schema": { "$ref": "#/entities/ReportAttachment" },
-      "description": "Subkoleksi lampiran bukti pendukung per laporan SPJ tersimpan."
+      "description": "Subkoleksi lampiran bukti pendukung laporan SPJ milik ruang kerja utama (Admin 1)."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Metadata ruang kerja terisolasi milik Admin tambahan."
+    },
+    "/workspaces/{workspaceId}/school_profile/{docId}": {
+      "schema": { "$ref": "#/entities/SchoolProfile" },
+      "description": "Profil sekolah dan logo khusus satu ruang kerja Admin."
+    },
+    "/workspaces/{workspaceId}/recipients/{recipientId}": {
+      "schema": { "$ref": "#/entities/MasterRecipient" },
+      "description": "Master Penerima honorarium khusus satu ruang kerja Admin."
+    },
+    "/workspaces/{workspaceId}/archives/{reportId}": {
+      "schema": { "$ref": "#/entities/ArchivedSpjReport" },
+      "description": "Arsip laporan SPJ khusus satu ruang kerja Admin."
+    },
+    "/workspaces/{workspaceId}/archives/{reportId}/attachments/{attachmentId}": {
+      "schema": { "$ref": "#/entities/ReportAttachment" },
+      "description": "Lampiran bukti pendukung laporan SPJ khusus satu ruang kerja Admin."
     }
   }
 }

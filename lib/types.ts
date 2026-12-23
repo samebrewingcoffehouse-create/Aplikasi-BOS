@@ -35,6 +35,14 @@ export interface KwitansiConfig {
 export type UserRole = 'admin' | 'operator';
 export type UserStatus = 'pending' | 'active' | 'disabled';
 
+export interface Workspace {
+  id: string;
+  name: string;
+  ownerUid?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export interface UserAccount {
   uid: string;
   email: string;
@@ -42,6 +50,8 @@ export interface UserAccount {
   nip?: string;
   role: UserRole;
   status: UserStatus;
+  workspaceId: string;
+  workspaceName?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -96,6 +106,7 @@ export interface MasterRecipient {
   roleStatus: string;
   nipOrNuptk: string;
   bankAccount: string;
+  signatureDataUrl?: string;
 }
 
 export interface ReportLineItem {

@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import {
   AlertCircle,
+  Building2,
   Check,
   CheckCircle2,
   Clock,
@@ -24,19 +25,28 @@ import {
   X,
 } from 'lucide-react';
 import {
+  PRIMARY_WORKSPACE_ID,
+  UNASSIGNED_WORKSPACE_ID,
   formatNipDisplay,
+  generateWorkspaceId,
+  isSuperAdminEmail,
   sanitizeNipForStorage,
 } from '@/lib/auth-constants';
 import { createSecondaryAuthUser } from '@/lib/firebase';
 import {
   createUserAccountDocAsAdmin,
+  createWorkspaceMetaCloud,
   deleteUserAccountAsAdmin,
   updateUserAccountAsAdmin,
 } from '@/lib/firestore-service';
-import { UserAccount, UserRole, UserStatus } from '@/lib/types';
+import { UserAccount, UserRole, UserStatus, Workspace } from '@/lib/types';
 
 interface Tab5UserManagementProps {
   currentAdminUid: string;
+  currentWorkspaceId: string;
+  currentWorkspaceName: string;
+  isSuperAdmin: boolean;
+  workspaces: Workspace[];
   users: UserAccount[];
   onUsersChanged: () => Promise<void>;
   onNotify: (type: 'success' | 'error', message: string) => void;
@@ -46,6 +56,10 @@ type StatusFilter = 'all' | UserStatus;
 
 export default function Tab5UserManagement({
   currentAdminUid,
+  currentWorkspaceId,
+  currentWorkspaceName,
+  isSuperAdmin,
+  workspaces,
   users,
   onUsersChanged,
   onNotify,
@@ -55,20 +69,49 @@ export default function Tab5UserManagement({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('operator');
+  const [targetWorkspaceId, setTargetWorkspaceId] = useState<string>(
+    currentWorkspaceId || PRIMARY_WORKSPACE_ID
+  );
+  const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [workspaceFilter, setWorkspaceFilter] = useState<string>('all');
   const [busyUid, setBusyUid] = useState<string | null>(null);
   const [confirmDeleteUid, setConfirmDeleteUid] = useState<string | null>(null);
   const [editingUid, setEditingUid] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editNip, setEditNip] = useState('');
 
+  // Modal/Inline Penetapan Ruang Kerja (khusus Admin Utama saat menyetujui/memindahkan user)
+  const [assigningUser, setAssigningUser] = useState<UserAccount | null>(null);
+  const [assignMode, setAssignMode] = useState<'new_admin' | 'existing_operator'>(
+    'new_admin'
+  );
+  const [assignWorkspaceName, setAssignWorkspaceName] = useState('');
+  const [assignWorkspaceId, setAssignWorkspaceId] = useState(
+    PRIMARY_WORKSPACE_ID
+  );
+
   const pendingCount = users.filter((u) => u.status === 'pending').length;
   const activeCount = users.filter((u) => u.status === 'active').length;
   const disabledCount = users.filter((u) => u.status === 'disabled').length;
+
+  const workspaceMap = new Map<string, string>();
+  workspaceMap.set(PRIMARY_WORKSPACE_ID, 'Ruang Kerja Utama (Admin 1)');
+  for (const ws of workspaces) {
+    workspaceMap.set(ws.id, ws.name);
+  }
+
+  const getWorkspaceLabel = (u: UserAccount): string => {
+    if (u.workspaceId === UNASSIGNED_WORKSPACE_ID) return 'Belum Ditugaskan';
+    if (u.workspaceId === PRIMARY_WORKSPACE_ID) {
+      return isSuperAdmin ? 'Ruang Kerja Utama' : currentWorkspaceName || 'Ruang Kerja Utama';
+    }
+    return workspaceMap.get(u.workspaceId) || u.workspaceName || u.workspaceId;
+  };
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,6 +123,12 @@ export default function Tab5UserManagement({
       return;
     }
 
+    const isCreatingNewAdminWorkspace = isSuperAdmin && role === 'admin';
+    if (isCreatingNewAdminWorkspace && !newWorkspaceName.trim()) {
+      setFormError('Nama Ruang Kerja / Sekolah baru wajib diisi.');
+      return;
+    }
+
     setIsCreating(true);
     try {
       const created = await createSecondaryAuthUser(
@@ -87,13 +136,41 @@ export default function Tab5UserManagement({
         password,
         displayName.trim()
       );
+
+      let finalRole: UserRole = 'operator';
+      let finalWorkspaceId = currentWorkspaceId || PRIMARY_WORKSPACE_ID;
+      let finalWorkspaceName = currentWorkspaceName || 'Ruang Kerja Utama';
+
+      if (isSuperAdmin) {
+        if (isCreatingNewAdminWorkspace) {
+          finalRole = 'admin';
+          finalWorkspaceId = generateWorkspaceId();
+          finalWorkspaceName = newWorkspaceName.trim().slice(0, 150);
+          await createWorkspaceMetaCloud({
+            id: finalWorkspaceId,
+            name: finalWorkspaceName,
+            ownerUid: created.uid,
+            createdByUid: currentAdminUid,
+          });
+        } else {
+          finalRole = 'operator';
+          finalWorkspaceId = targetWorkspaceId || PRIMARY_WORKSPACE_ID;
+          finalWorkspaceName =
+            finalWorkspaceId === PRIMARY_WORKSPACE_ID
+              ? 'Ruang Kerja Utama'
+              : workspaceMap.get(finalWorkspaceId) || '';
+        }
+      }
+
       await createUserAccountDocAsAdmin({
         uid: created.uid,
         email: created.email,
         displayName: created.displayName,
         nip: sanitizeNipForStorage(nip),
-        role,
+        role: finalRole,
         status: 'active',
+        workspaceId: finalWorkspaceId,
+        workspaceName: finalWorkspaceName,
       });
       await onUsersChanged();
       setDisplayName('');
@@ -101,9 +178,13 @@ export default function Tab5UserManagement({
       setEmail('');
       setPassword('');
       setRole('operator');
+      setNewWorkspaceName('');
+      setTargetWorkspaceId(currentWorkspaceId || PRIMARY_WORKSPACE_ID);
       onNotify(
         'success',
-        `Akun ${created.displayName} berhasil dibuat dan email verifikasi telah dikirim.`
+        isCreatingNewAdminWorkspace
+          ? `Admin & ruang kerja baru "${finalWorkspaceName}" berhasil dibuat. Email verifikasi telah dikirim.`
+          : `Akun ${created.displayName} berhasil dibuat dan email verifikasi telah dikirim.`
       );
     } catch (err) {
       const msg =
@@ -139,6 +220,7 @@ export default function Tab5UserManagement({
         nip: cleanNip,
         role: target.role,
         status: target.status,
+        isSuperAdminCaller: isSuperAdmin,
       });
       await onUsersChanged();
       setEditingUid(null);
@@ -163,8 +245,9 @@ export default function Tab5UserManagement({
     try {
       await updateUserAccountAsAdmin(target.uid, {
         displayName: target.displayName,
-        role: nextRole,
+        role: isSuperAdmin ? nextRole : undefined,
         status: nextStatus,
+        isSuperAdminCaller: isSuperAdmin,
       });
       await onUsersChanged();
       onNotify('success', successMsg);
@@ -172,6 +255,80 @@ export default function Tab5UserManagement({
       onNotify(
         'error',
         err instanceof Error ? err.message : 'Gagal memperbarui pengguna.'
+      );
+    } finally {
+      setBusyUid(null);
+    }
+  };
+
+  const handleOpenAssignModal = (target: UserAccount) => {
+    setAssigningUser(target);
+    setAssignMode(
+      target.workspaceId === UNASSIGNED_WORKSPACE_ID
+        ? 'new_admin'
+        : 'existing_operator'
+    );
+    setAssignWorkspaceName(
+      target.workspaceName || `Ruang Kerja ${target.displayName}`
+    );
+    setAssignWorkspaceId(
+      target.workspaceId && target.workspaceId !== UNASSIGNED_WORKSPACE_ID
+        ? target.workspaceId
+        : PRIMARY_WORKSPACE_ID
+    );
+  };
+
+  const handleConfirmAssign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!assigningUser || !isSuperAdmin) return;
+    if (assignMode === 'new_admin' && !assignWorkspaceName.trim()) {
+      onNotify('error', 'Nama ruang kerja / sekolah baru wajib diisi.');
+      return;
+    }
+
+    setBusyUid(assigningUser.uid);
+    try {
+      let nextRole: UserRole = 'operator';
+      let nextWsId = assignWorkspaceId || PRIMARY_WORKSPACE_ID;
+      let nextWsName =
+        nextWsId === PRIMARY_WORKSPACE_ID
+          ? 'Ruang Kerja Utama'
+          : workspaceMap.get(nextWsId) || '';
+
+      if (assignMode === 'new_admin') {
+        nextRole = 'admin';
+        nextWsId = generateWorkspaceId();
+        nextWsName = assignWorkspaceName.trim().slice(0, 150);
+        await createWorkspaceMetaCloud({
+          id: nextWsId,
+          name: nextWsName,
+          ownerUid: assigningUser.uid,
+          createdByUid: currentAdminUid,
+        });
+      }
+
+      await updateUserAccountAsAdmin(assigningUser.uid, {
+        displayName: assigningUser.displayName,
+        role: nextRole,
+        status: 'active',
+        workspaceId: nextWsId,
+        workspaceName: nextWsName,
+        isSuperAdminCaller: true,
+      });
+      await onUsersChanged();
+      onNotify(
+        'success',
+        assignMode === 'new_admin'
+          ? `${assigningUser.displayName} ditetapkan sebagai Admin ruang kerja "${nextWsName}".`
+          : `${assigningUser.displayName} ditempatkan sebagai Operator di "${nextWsName || 'Ruang Kerja Utama'}".`
+      );
+      setAssigningUser(null);
+    } catch (err) {
+      onNotify(
+        'error',
+        err instanceof Error
+          ? err.message
+          : 'Gagal menetapkan ruang kerja pengguna.'
       );
     } finally {
       setBusyUid(null);
@@ -198,12 +355,16 @@ export default function Tab5UserManagement({
   const normalized = searchQuery.trim().toLowerCase();
   const filtered = users.filter((u) => {
     if (statusFilter !== 'all' && u.status !== statusFilter) return false;
+    if (isSuperAdmin && workspaceFilter !== 'all') {
+      if (u.workspaceId !== workspaceFilter) return false;
+    }
     if (!normalized) return true;
     return (
       u.displayName.toLowerCase().includes(normalized) ||
       (u.nip || '').toLowerCase().includes(normalized) ||
       u.email.toLowerCase().includes(normalized) ||
-      u.role.toLowerCase().includes(normalized)
+      u.role.toLowerCase().includes(normalized) ||
+      getWorkspaceLabel(u).toLowerCase().includes(normalized)
     );
   });
 
@@ -213,7 +374,7 @@ export default function Tab5UserManagement({
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>Total Akun</span>
+            <span>{isSuperAdmin ? 'Total Akun' : 'Operator Ruang Kerja'}</span>
             <Users className="w-3.5 h-3.5 text-slate-400" />
           </div>
           <div className="font-mono tabular-nums text-xl font-bold text-slate-900 mt-1">
@@ -240,25 +401,31 @@ export default function Tab5UserManagement({
         </div>
         <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center justify-between text-[11px] text-slate-500">
-            <span>Akun Nonaktif</span>
-            <ShieldOff className="w-3.5 h-3.5 text-slate-400" />
+            <span>{isSuperAdmin ? 'Ruang Kerja Terpisah' : 'Akun Nonaktif'}</span>
+            {isSuperAdmin ? (
+              <Building2 className="w-3.5 h-3.5 text-blue-600" />
+            ) : (
+              <ShieldOff className="w-3.5 h-3.5 text-slate-400" />
+            )}
           </div>
-          <div className="font-mono tabular-nums text-xl font-bold text-slate-600 mt-1">
-            {disabledCount}
+          <div className="font-mono tabular-nums text-xl font-bold text-slate-700 mt-1">
+            {isSuperAdmin ? workspaces.length + 1 : disabledCount}
           </div>
         </div>
       </section>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[330px_minmax(0,1fr)] gap-3.5 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-[335px_minmax(0,1fr)] gap-3.5 items-start">
         {/* Form Tambah Pengguna Langsung oleh Admin */}
         <section className="bg-white border border-slate-200/80 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="pb-3 border-b border-slate-200 mb-3">
             <h1 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
               <UserPlus className="w-4 h-4 text-blue-700 shrink-0" />
-              Tambah Akun Pengguna
+              {isSuperAdmin ? 'Tambah Akun / Ruang Kerja' : 'Tambah Operator Sekolah'}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
-              Buat akun Operator atau Admin baru secara langsung tanpa keluar dari sesi Anda.
+              {isSuperAdmin
+                ? 'Buat Admin dengan database ruang kerja baru, atau tambahkan Operator ke ruang kerja tertentu.'
+                : `Buat akun Operator baru khusus untuk ruang kerja "${currentWorkspaceName}".`}
             </p>
           </div>
 
@@ -269,7 +436,7 @@ export default function Tab5UserManagement({
             </div>
           )}
 
-          <form onSubmit={handleCreateUser} className="space-y-4">
+          <form onSubmit={handleCreateUser} className="space-y-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
                 Nama Lengkap &amp; Gelar
@@ -281,7 +448,7 @@ export default function Tab5UserManagement({
                   required
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="Contoh: Gintar Tubagus"
+                  placeholder="Contoh: Siti Aminah"
                   className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
                 />
               </div>
@@ -289,7 +456,7 @@ export default function Tab5UserManagement({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                NIP (Untuk Login Nama &amp; NIP)
+                NIP (Identitas Pengguna)
               </label>
               <div className="relative">
                 <IdCard className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -339,21 +506,71 @@ export default function Tab5UserManagement({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                Peran Akses
-              </label>
-              <select
-                value={role}
-                onChange={(e) =>
-                  setRole(e.target.value === 'admin' ? 'admin' : 'operator')
-                }
-                className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-              >
-                <option value="operator">Operator / Bendahara</option>
-                <option value="admin">Admin Utama</option>
-              </select>
-            </div>
+            {isSuperAdmin ? (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Peran Akses
+                  </label>
+                  <select
+                    value={role}
+                    onChange={(e) =>
+                      setRole(e.target.value === 'admin' ? 'admin' : 'operator')
+                    }
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    <option value="operator">Operator / Bendahara</option>
+                    <option value="admin">Admin Ruang Kerja Baru (Terpisah)</option>
+                  </select>
+                </div>
+
+                {role === 'admin' ? (
+                  <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-lg space-y-1.5">
+                    <label className="block text-xs font-semibold text-blue-900">
+                      Nama Ruang Kerja / Sekolah Baru
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newWorkspaceName}
+                      onChange={(e) => setNewWorkspaceName(e.target.value)}
+                      placeholder="Contoh: SD Negeri Sukamaju II"
+                      className="w-full px-3 py-1.5 text-sm bg-white border border-blue-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    />
+                    <p className="text-[11px] text-blue-800/80 leading-snug">
+                      Profil sekolah, penerima, laporan, lampiran, dan operatornya akan terpisah penuh dari Admin 1. Hanya Master Kegiatan yang dipakai bersama.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      Ruang Kerja Penempatan
+                    </label>
+                    <select
+                      value={targetWorkspaceId}
+                      onChange={(e) => setTargetWorkspaceId(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    >
+                      <option value={PRIMARY_WORKSPACE_ID}>
+                        Ruang Kerja Utama (Admin 1)
+                      </option>
+                      {workspaces.map((ws) => (
+                        <option key={ws.id} value={ws.id}>
+                          {ws.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-md text-[11px] text-slate-600 flex items-start gap-2">
+                <Building2 className="w-3.5 h-3.5 text-blue-700 shrink-0 mt-0.5" />
+                <span>
+                  Akun baru otomatis terdaftar sebagai <strong>Operator</strong> di ruang kerja <strong>{currentWorkspaceName}</strong>.
+                </span>
+              </div>
+            )}
 
             <button
               type="submit"
@@ -361,11 +578,15 @@ export default function Tab5UserManagement({
               className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50 transition-colors"
             >
               <Plus className="w-4 h-4" />
-              {isCreating ? 'Membuat Akun...' : 'Buat Akun & Aktifkan'}
+              {isCreating
+                ? 'Membuat Akun...'
+                : isSuperAdmin && role === 'admin'
+                  ? 'Buat Admin & Ruang Kerja'
+                  : 'Buat Akun & Aktifkan'}
             </button>
 
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Pengguna baru akan menerima tautan verifikasi email dan berstatus aktif setelah memverifikasi emailnya.
+              Pengguna baru akan menerima tautan verifikasi email dan dapat langsung masuk setelah email diverifikasi.
             </p>
           </form>
         </section>
@@ -377,10 +598,14 @@ export default function Tab5UserManagement({
               <div>
                 <h2 className="font-display text-base font-semibold text-slate-900 flex items-center gap-2">
                   <UserCog className="w-4 h-4 text-blue-700 shrink-0" />
-                  Manajemen User &amp; Persetujuan Akses
+                  {isSuperAdmin
+                    ? 'Manajemen User & Ruang Kerja'
+                    : `Tim Operator (${currentWorkspaceName})`}
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Kelola persetujuan pendaftar baru, peran Admin/Operator, dan status akses tim sekolah.
+                  {isSuperAdmin
+                    ? 'Setujui pendaftar baru sebagai Admin ruang kerja terpisah atau Operator pada ruang kerja tertentu.'
+                    : 'Kelola akun Operator yang memiliki akses ke data ruang kerja sekolah Anda.'}
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -390,7 +615,7 @@ export default function Tab5UserManagement({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cari nama, NIP, atau email..."
+                    placeholder="Cari nama, NIP, email..."
                     className="w-full pl-9 pr-3 py-1.5 text-sm bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:bg-white"
                   />
                 </div>
@@ -406,36 +631,60 @@ export default function Tab5UserManagement({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md w-fit border border-slate-200">
-              {(
-                [
-                  { id: 'all', label: 'Semua', icon: Users },
-                  { id: 'pending', label: 'Menunggu', icon: Clock },
-                  { id: 'active', label: 'Aktif', icon: CheckCircle2 },
-                  { id: 'disabled', label: 'Nonaktif', icon: ShieldOff },
-                ] as {
-                  id: StatusFilter;
-                  label: string;
-                  icon: React.ComponentType<{ className?: string }>;
-                }[]
-              ).map((tab) => {
-                const TabIcon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setStatusFilter(tab.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                      statusFilter === tab.id
-                        ? 'bg-white text-blue-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    <TabIcon className="w-3.5 h-3.5" />
-                    {tab.label}
-                  </button>
-                );
-              })}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md w-fit border border-slate-200">
+                {(
+                  [
+                    { id: 'all', label: 'Semua', icon: Users },
+                    { id: 'pending', label: 'Menunggu', icon: Clock },
+                    { id: 'active', label: 'Aktif', icon: CheckCircle2 },
+                    { id: 'disabled', label: 'Nonaktif', icon: ShieldOff },
+                  ] as {
+                    id: StatusFilter;
+                    label: string;
+                    icon: React.ComponentType<{ className?: string }>;
+                  }[]
+                ).map((tab) => {
+                  const TabIcon = tab.icon;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setStatusFilter(tab.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
+                        statusFilter === tab.id
+                          ? 'bg-white text-blue-700 shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <TabIcon className="w-3.5 h-3.5" />
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {isSuperAdmin && (
+                <select
+                  value={workspaceFilter}
+                  onChange={(e) => setWorkspaceFilter(e.target.value)}
+                  aria-label="Filter ruang kerja"
+                  className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-md text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                >
+                  <option value="all">Semua Ruang Kerja</option>
+                  <option value={PRIMARY_WORKSPACE_ID}>
+                    Ruang Kerja Utama (Admin 1)
+                  </option>
+                  {workspaces.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.name}
+                    </option>
+                  ))}
+                  <option value={UNASSIGNED_WORKSPACE_ID}>
+                    Belum Ditugaskan
+                  </option>
+                </select>
+              )}
             </div>
           </div>
 
@@ -450,15 +699,25 @@ export default function Tab5UserManagement({
                   <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
                     <th className="py-2 px-3 w-10 text-center">No</th>
                     <th className="py-2 px-3">Nama, NIP &amp; Email</th>
-                    <th className="py-2 px-3 w-36">Peran</th>
-                    <th className="py-2 px-3 w-32">Status</th>
+                    {isSuperAdmin && (
+                      <th className="py-2 px-3 w-44">Ruang Kerja</th>
+                    )}
+                    <th className="py-2 px-3 w-28">Peran</th>
+                    <th className="py-2 px-3 w-28">Status</th>
                     <th className="py-2 px-3 text-right w-56">Aksi</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {filtered.map((u, idx) => {
                     const isSelf = u.uid === currentAdminUid;
+                    const isTargetSuperAdmin = isSuperAdminEmail(u.email);
                     const isBusy = busyUid === u.uid;
+                    const isUnassigned =
+                      u.workspaceId === UNASSIGNED_WORKSPACE_ID;
+                    const canManageTarget =
+                      isSuperAdmin
+                        ? !isSelf && !isTargetSuperAdmin
+                        : !isSelf && u.role === 'operator';
                     return (
                       <tr
                         key={u.uid}
@@ -513,27 +772,62 @@ export default function Tab5UserManagement({
                             </>
                           )}
                         </td>
+                        {isSuperAdmin && (
+                          <td className="py-2 px-3 align-top">
+                            <div
+                              className={`text-xs font-medium ${
+                                isUnassigned
+                                  ? 'text-amber-700'
+                                  : u.workspaceId === PRIMARY_WORKSPACE_ID
+                                    ? 'text-blue-800'
+                                    : 'text-slate-700'
+                              }`}
+                            >
+                              {getWorkspaceLabel(u)}
+                            </div>
+                            {canManageTarget && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => handleOpenAssignModal(u)}
+                                className="mt-1 text-[11px] font-medium text-blue-700 hover:underline disabled:opacity-50"
+                              >
+                                {isUnassigned ? 'Tetapkan Ruang Kerja' : 'Ubah Penempatan'}
+                              </button>
+                            )}
+                          </td>
+                        )}
                         <td className="py-2 px-3 align-top">
-                          <select
-                            disabled={isSelf || isBusy}
-                            value={u.role}
-                            onChange={(e) => {
-                              const nextRole =
-                                e.target.value === 'admin' ? 'admin' : 'operator';
-                              handleUpdateUser(
-                                u,
-                                nextRole,
-                                u.status,
-                                `Peran ${u.displayName} diubah menjadi ${
-                                  nextRole === 'admin' ? 'Admin' : 'Operator'
-                                }.`
-                              );
-                            }}
-                            className="w-full px-2.5 py-1 text-xs bg-white border border-slate-300 rounded-md text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
-                          >
-                            <option value="operator">Operator</option>
-                            <option value="admin">Admin</option>
-                          </select>
+                          {isTargetSuperAdmin ? (
+                            <span className="text-xs font-semibold text-blue-800">
+                              Admin Utama
+                            </span>
+                          ) : isSuperAdmin && !isSelf && !isUnassigned ? (
+                            <select
+                              disabled={isBusy}
+                              value={u.role}
+                              onChange={(e) => {
+                                const nextRole =
+                                  e.target.value === 'admin' ? 'admin' : 'operator';
+                                handleUpdateUser(
+                                  u,
+                                  nextRole,
+                                  u.status,
+                                  `Peran ${u.displayName} diubah menjadi ${
+                                    nextRole === 'admin' ? 'Admin' : 'Operator'
+                                  }.`
+                                );
+                              }}
+                              className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded-md text-slate-800 disabled:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                            >
+                              <option value="operator">Operator</option>
+                              <option value="admin">Admin</option>
+                            </select>
+                          ) : (
+                            <span className="text-xs font-medium text-slate-700">
+                              {u.role === 'admin' ? 'Admin' : 'Operator'}
+                            </span>
+                          )}
                         </td>
                         <td className="py-2 px-3 align-top">
                           {u.status === 'active' ? (
@@ -591,6 +885,10 @@ export default function Tab5UserManagement({
                                 Aktif
                               </span>
                             </div>
+                          ) : !canManageTarget ? (
+                            <span className="text-[11px] text-slate-400">
+                              Terkunci
+                            </span>
                           ) : confirmDeleteUid === u.uid ? (
                             <div className="inline-flex items-center gap-1.5">
                               <button
@@ -627,12 +925,14 @@ export default function Tab5UserManagement({
                                   type="button"
                                   disabled={isBusy}
                                   onClick={() =>
-                                    handleUpdateUser(
-                                      u,
-                                      u.role,
-                                      'active',
-                                      `Akun ${u.displayName} disetujui dan diaktifkan.`
-                                    )
+                                    isSuperAdmin && isUnassigned
+                                      ? handleOpenAssignModal(u)
+                                      : handleUpdateUser(
+                                          u,
+                                          u.role,
+                                          'active',
+                                          `Akun ${u.displayName} disetujui dan diaktifkan.`
+                                        )
                                   }
                                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-emerald-600 rounded hover:bg-emerald-700 disabled:opacity-50"
                                 >
@@ -697,6 +997,126 @@ export default function Tab5UserManagement({
           )}
         </section>
       </div>
+
+      {/* Modal Penetapan Ruang Kerja (Khusus Admin Utama) */}
+      {isSuperAdmin && assigningUser && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full shadow-xl overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display text-sm font-semibold text-slate-900">
+                  Tetapkan Ruang Kerja
+                </h3>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  {assigningUser.displayName} · {assigningUser.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAssigningUser(null)}
+                className="p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-100"
+                aria-label="Tutup modal"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmAssign} className="p-5 space-y-4">
+              <div className="space-y-2">
+                <label className="flex items-start gap-2.5 p-3 border rounded-lg cursor-pointer hover:bg-slate-50 transition-colors border-slate-200">
+                  <input
+                    type="radio"
+                    name="assignMode"
+                    checked={assignMode === 'new_admin'}
+                    onChange={() => setAssignMode('new_admin')}
+                    className="mt-0.5 text-blue-700"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">
+                      Jadikan Admin Ruang Kerja Baru
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Membuat database terpisah khusus untuk Admin ini. Master Kegiatan tetap bersama.
+                    </div>
+                  </div>
+                </label>
+
+                <label className="flex items-start gap-2.5 p-3 border rounded-lg cursor-pointer hover:bg-slate-50 transition-colors border-slate-200">
+                  <input
+                    type="radio"
+                    name="assignMode"
+                    checked={assignMode === 'existing_operator'}
+                    onChange={() => setAssignMode('existing_operator')}
+                    className="mt-0.5 text-blue-700"
+                  />
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">
+                      Gabungkan sebagai Operator
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Menempatkan pengguna ke salah satu ruang kerja yang sudah ada.
+                    </div>
+                  </div>
+                </label>
+              </div>
+
+              {assignMode === 'new_admin' ? (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Nama Ruang Kerja / Sekolah Baru
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={assignWorkspaceName}
+                    onChange={(e) => setAssignWorkspaceName(e.target.value)}
+                    placeholder="Contoh: SD Negeri Sukamaju II"
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Pilih Ruang Kerja Tujuan
+                  </label>
+                  <select
+                    value={assignWorkspaceId}
+                    onChange={(e) => setAssignWorkspaceId(e.target.value)}
+                    className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                  >
+                    <option value={PRIMARY_WORKSPACE_ID}>
+                      Ruang Kerja Utama (Admin 1)
+                    </option>
+                    {workspaces.map((ws) => (
+                      <option key={ws.id} value={ws.id}>
+                        {ws.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAssigningUser(null)}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-slate-100 rounded-md hover:bg-slate-200"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={busyUid === assigningUser.uid}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md hover:bg-blue-800 disabled:opacity-50"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  {busyUid === assigningUser.uid ? 'Menyimpan...' : 'Simpan & Aktifkan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

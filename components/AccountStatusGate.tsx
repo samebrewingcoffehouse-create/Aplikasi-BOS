@@ -101,7 +101,9 @@ export default function AccountStatusGate({
                 ? `Kami telah mengirimkan tautan verifikasi ke ${firebaseUser.email}. Buka email Anda dan klik tautan tersebut sebelum melanjutkan.`
                 : isDisabled
                   ? `Akun ${account?.email || firebaseUser.email} saat ini berstatus nonaktif. Hubungi Admin sekolah untuk mengaktifkan kembali akses Anda.`
-                  : `Akun ${account?.email || firebaseUser.email} telah terverifikasi dan tercatat sebagai Operator. Silakan tunggu persetujuan Admin sekolah di menu Manajemen User.`}
+                  : account?.workspaceId === 'unassigned'
+                    ? `Akun ${account?.email || firebaseUser.email} telah terverifikasi. Silakan tunggu Admin Utama menetapkan ruang kerja Anda (Admin ruang kerja baru atau Operator sekolah).`
+                    : `Akun ${account?.email || firebaseUser.email} telah terverifikasi. Silakan tunggu persetujuan Admin sekolah di menu Manajemen User.`}
             </p>
           </div>
         </div>

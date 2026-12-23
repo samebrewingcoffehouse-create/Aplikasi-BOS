@@ -39,34 +39,76 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/user_accounts/$(uid)).data;
     }
 
-    function isAdmin() {
-      return isVerifiedUser() && (
-        isBootstrapAdminEmail() ||
-        (
-          userAccountExists(request.auth.uid) &&
-          getUserAccount(request.auth.uid).role == 'admin' &&
-          getUserAccount(request.auth.uid).status == 'active'
-        )
-      );
+    function isSuperAdmin() {
+      return isBootstrapAdminEmail();
+    }
+
+    function accountWorkspaceId(data) {
+      return data.get('workspaceId', 'primary');
+    }
+
+    function myWorkspaceId() {
+      return isSuperAdmin()
+        ? 'primary'
+        : accountWorkspaceId(getUserAccount(request.auth.uid));
     }
 
     function isActiveMember() {
-      return isAdmin() || (
+      return isSuperAdmin() || (
         isVerifiedUser() &&
         userAccountExists(request.auth.uid) &&
-        getUserAccount(request.auth.uid).status == 'active'
+        getUserAccount(request.auth.uid).status == 'active' &&
+        accountWorkspaceId(getUserAccount(request.auth.uid)) != 'unassigned'
       );
+    }
+
+    function isPrimaryMember() {
+      return isSuperAdmin() || (
+        isActiveMember() &&
+        myWorkspaceId() == 'primary'
+      );
+    }
+
+    function isWorkspaceAdmin() {
+      return isVerifiedUser()
+        && !isSuperAdmin()
+        && userAccountExists(request.auth.uid)
+        && getUserAccount(request.auth.uid).role == 'admin'
+        && getUserAccount(request.auth.uid).status == 'active'
+        && accountWorkspaceId(getUserAccount(request.auth.uid)) != 'unassigned';
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isActiveMember()
+        && !isSuperAdmin()
+        && isValidId(workspaceId)
+        && workspaceId != 'primary'
+        && workspaceId != 'unassigned'
+        && myWorkspaceId() == workspaceId;
     }
 
     function isValidUserAccount(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'displayName', 'nip', 'role', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'nip', 'role', 'status', 'workspaceId', 'workspaceName', 'createdAt', 'updatedAt'])
         && data.uid is string && data.uid == userId && isValidId(data.uid)
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 150
         && (!('nip' in data) || (data.nip is string && data.nip.size() <= 40 && data.nip.matches('^[0-9 \\-]*$')))
         && data.role is string && (data.role == 'admin' || data.role == 'operator')
         && data.status is string && (data.status == 'pending' || data.status == 'active' || data.status == 'disabled')
+        && (!('workspaceId' in data) || (data.workspaceId is string && isValidId(data.workspaceId)))
+        && (!('workspaceName' in data) || (data.workspaceName is string && data.workspaceName.size() <= 150))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceMeta(data, workspaceId) {
+      return data.keys().hasAll(['id', 'name', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'ownerUid', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == workspaceId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 150
+        && (!('ownerUid' in data) || (data.ownerUid is string && data.ownerUid.size() <= 128))
+        && data.createdBy is string && isValidId(data.createdBy)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -152,13 +194,21 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'fullName', 'roleStatus', 'nipOrNuptk', 'bankAccount',
-          'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
+          'signatureDataUrl', 'createdBy', 'updatedBy', 'createdAt', 'updatedAt'
         ])
         && data.id is string && data.id == recipientId && isValidId(data.id)
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 200
         && data.roleStatus is string && data.roleStatus.size() >= 1 && data.roleStatus.size() <= 100
         && data.nipOrNuptk is string && data.nipOrNuptk.size() >= 1 && data.nipOrNuptk.size() <= 100
         && data.bankAccount is string && data.bankAccount.size() >= 1 && data.bankAccount.size() <= 100
+        && (!('signatureDataUrl' in data) || (
+          data.signatureDataUrl is string
+          && data.signatureDataUrl.size() <= 150000
+          && (
+            data.signatureDataUrl == ''
+            || data.signatureDataUrl.matches('^data:image/(png|jpeg|webp);base64,.*')
+          )
+        ))
         && data.createdBy is string && isValidId(data.createdBy)
         && data.updatedBy is string && data.updatedBy == request.auth.uid && isValidId(data.updatedBy)
         && data.createdAt is timestamp
@@ -288,17 +338,34 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // RBAC User Accounts & Approval Queue
+    // RBAC User Accounts & Per-Workspace Approval Queue
     match /user_accounts/{userId} {
-      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if isAdmin();
+      allow get: if isVerifiedUser() && isValidId(userId) && (
+        request.auth.uid == userId ||
+        isSuperAdmin() ||
+        (isWorkspaceAdmin() && accountWorkspaceId(existing()) == myWorkspaceId())
+      );
+      allow list: if isSuperAdmin() || (
+        isWorkspaceAdmin() &&
+        resource.data.workspaceId == myWorkspaceId()
+      );
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isValidUserAccount(incoming(), userId)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          (
+            isSuperAdmin() &&
+            incoming().workspaceId is string &&
+            isValidId(incoming().workspaceId)
+          ) ||
+          (
+            isWorkspaceAdmin() &&
+            incoming().role == 'operator' &&
+            incoming().status == 'active' &&
+            incoming().workspaceId == myWorkspaceId()
+          ) ||
           (
             request.auth.uid == userId && (
               (
@@ -310,11 +377,13 @@ service cloud.firestore {
                   )
                 ) &&
                 incoming().role == 'admin' &&
-                incoming().status == 'active'
+                incoming().status == 'active' &&
+                accountWorkspaceId(incoming()) == 'primary'
               ) ||
               (
                 incoming().role == 'operator' &&
-                incoming().status == 'pending'
+                incoming().status == 'pending' &&
+                incoming().workspaceId == 'unassigned'
               )
             )
           )
@@ -328,31 +397,47 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (
-            isAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nip', 'role', 'status', 'updatedAt'])
+            isSuperAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nip', 'role', 'status', 'workspaceId', 'workspaceName', 'updatedAt'])
+          ) ||
+          (
+            isWorkspaceAdmin() &&
+            accountWorkspaceId(existing()) == myWorkspaceId() &&
+            existing().role == 'operator' &&
+            incoming().role == 'operator' &&
+            incoming().workspaceId == existing().workspaceId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nip', 'status', 'updatedAt'])
           ) ||
           (
             request.auth.uid == userId &&
             incoming().role == existing().role &&
             incoming().status == existing().status &&
+            accountWorkspaceId(incoming()) == accountWorkspaceId(existing()) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'nip', 'updatedAt'])
           )
         );
-      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+      allow delete: if isValidId(userId) && userId != request.auth.uid && (
+        isSuperAdmin() ||
+        (
+          isWorkspaceAdmin() &&
+          accountWorkspaceId(existing()) == myWorkspaceId() &&
+          existing().role == 'operator'
+        )
+      );
     }
 
-    // Shared School Profile (Single Document: main)
+    // Primary Workspace School Profile (Admin 1 & Primary Team)
     match /school_profile/{docId} {
-      allow get: if docId == 'main' && isActiveMember();
+      allow get: if docId == 'main' && isPrimaryMember();
       allow list: if false;
       allow create: if docId == 'main'
-        && isActiveMember()
+        && isPrimaryMember()
         && isValidSchoolProfile(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if docId == 'main'
-        && isActiveMember()
+        && isPrimaryMember()
         && isValidSchoolProfile(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
@@ -369,18 +454,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Shared Master Activities
+    // Global Shared Master Activities (Read: All Active Members, Write: Super Admin Only)
     match /activities/{activityId} {
       allow get: if isValidId(activityId) && isActiveMember();
       allow list: if isActiveMember();
       allow create: if isValidId(activityId)
-        && isActiveMember()
+        && isSuperAdmin()
         && isValidActivity(incoming(), activityId)
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(activityId)
-        && isActiveMember()
+        && isSuperAdmin()
         && isValidActivity(incoming(), activityId)
         && incoming().id == existing().id
         && incoming().createdBy == existing().createdBy
@@ -391,44 +476,44 @@ service cloud.firestore {
           'accountCode', 'accountNumber', 'accountName',
           'paymentDescription', 'updatedBy', 'updatedAt'
         ]);
-      allow delete: if isValidId(activityId) && isActiveMember();
+      allow delete: if isValidId(activityId) && isSuperAdmin();
     }
 
-    // Shared Master Recipients
+    // Primary Workspace Master Recipients (Admin 1 & Primary Team)
     match /recipients/{recipientId} {
-      allow get: if isValidId(recipientId) && isActiveMember();
-      allow list: if isActiveMember();
+      allow get: if isValidId(recipientId) && isPrimaryMember();
+      allow list: if isPrimaryMember();
       allow create: if isValidId(recipientId)
-        && isActiveMember()
+        && isPrimaryMember()
         && isValidRecipient(incoming(), recipientId)
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(recipientId)
-        && isActiveMember()
+        && isPrimaryMember()
         && isValidRecipient(incoming(), recipientId)
         && incoming().id == existing().id
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'fullName', 'roleStatus', 'nipOrNuptk', 'bankAccount', 'updatedBy', 'updatedAt'
+          'fullName', 'roleStatus', 'nipOrNuptk', 'bankAccount', 'signatureDataUrl', 'updatedBy', 'updatedAt'
         ]);
-      allow delete: if isValidId(recipientId) && isActiveMember();
+      allow delete: if isValidId(recipientId) && isPrimaryMember();
     }
 
-    // Shared Report Archives
+    // Primary Workspace Report Archives (Admin 1 & Primary Team)
     match /archives/{reportId} {
-      allow get: if isValidId(reportId) && isActiveMember();
-      allow list: if isActiveMember();
+      allow get: if isValidId(reportId) && isPrimaryMember();
+      allow list: if isPrimaryMember();
       allow create: if isValidId(reportId)
-        && isActiveMember()
+        && isPrimaryMember()
         && isValidArchiveReport(incoming(), reportId)
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(reportId)
-        && isActiveMember()
+        && isPrimaryMember()
         && isValidArchiveReport(incoming(), reportId)
         && incoming().id == existing().id
         && incoming().createdBy == existing().createdBy
@@ -441,20 +526,20 @@ service cloud.firestore {
           'attachmentTitle', 'printFont', 'kwitansiConfig', 'items', 'totalGross', 'totalPph21',
           'totalNet', 'terbilangText', 'savedAt', 'attachmentCount', 'updatedBy', 'updatedAt'
         ]);
-      allow delete: if isValidId(reportId) && isActiveMember();
+      allow delete: if isValidId(reportId) && isPrimaryMember();
 
-      // Subkoleksi Lampiran Bukti Pendukung per Laporan SPJ
+      // Subkoleksi Lampiran Bukti Pendukung per Laporan SPJ (Ruang Kerja Utama)
       match /attachments/{attachmentId} {
         allow get: if isValidId(reportId)
           && isValidId(attachmentId)
-          && isActiveMember()
+          && isPrimaryMember()
           && exists(/databases/$(database)/documents/archives/$(reportId));
-        allow list: if isActiveMember()
+        allow list: if isPrimaryMember()
           && resource.data.reportId == reportId
           && exists(/databases/$(database)/documents/archives/$(reportId));
         allow create: if isValidId(reportId)
           && isValidId(attachmentId)
-          && isActiveMember()
+          && isPrimaryMember()
           && isValidReportAttachment(incoming(), reportId, attachmentId)
           && incoming().createdBy == request.auth.uid
           && incoming().createdAt == request.time
@@ -462,7 +547,7 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/archives/$(reportId));
         allow update: if isValidId(reportId)
           && isValidId(attachmentId)
-          && isActiveMember()
+          && isPrimaryMember()
           && isValidReportAttachment(incoming(), reportId, attachmentId)
           && incoming().id == existing().id
           && incoming().reportId == existing().reportId
@@ -476,8 +561,144 @@ service cloud.firestore {
           ]);
         allow delete: if isValidId(reportId)
           && isValidId(attachmentId)
-          && isActiveMember()
+          && isPrimaryMember()
           && exists(/databases/$(database)/documents/archives/$(reportId));
+      }
+    }
+
+    // Isolated Admin Workspaces (Metadata managed by Super Admin; Private data strictly isolated to workspace members)
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) && (isSuperAdmin() || isWorkspaceMember(workspaceId));
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin()
+        && isValidId(workspaceId)
+        && workspaceId != 'primary'
+        && workspaceId != 'unassigned'
+        && isValidWorkspaceMeta(incoming(), workspaceId)
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSuperAdmin()
+        && isValidId(workspaceId)
+        && workspaceId != 'primary'
+        && workspaceId != 'unassigned'
+        && isValidWorkspaceMeta(incoming(), workspaceId)
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'ownerUid', 'updatedAt']);
+      allow delete: if false;
+
+      match /school_profile/{docId} {
+        allow get: if docId == 'main' && isWorkspaceMember(workspaceId);
+        allow list: if false;
+        allow create: if docId == 'main'
+          && isWorkspaceMember(workspaceId)
+          && isValidSchoolProfile(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if docId == 'main'
+          && isWorkspaceMember(workspaceId)
+          && isValidSchoolProfile(incoming())
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'schoolName', 'addressRegion', 'principalName', 'principalNip',
+            'treasurerName', 'treasurerNip', 'letterheadLine1', 'letterheadLine2',
+            'letterheadLine3', 'letterheadSize1', 'letterheadSize2', 'letterheadSize3',
+            'logoLeftDataUrl', 'logoRightDataUrl',
+            'principalSignatureDataUrl', 'treasurerSignatureDataUrl',
+            'principalSignatureConfig', 'treasurerSignatureConfig',
+            'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      match /recipients/{recipientId} {
+        allow get: if isValidId(recipientId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(recipientId)
+          && isWorkspaceMember(workspaceId)
+          && isValidRecipient(incoming(), recipientId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(recipientId)
+          && isWorkspaceMember(workspaceId)
+          && isValidRecipient(incoming(), recipientId)
+          && incoming().id == existing().id
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'fullName', 'roleStatus', 'nipOrNuptk', 'bankAccount', 'signatureDataUrl', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(recipientId) && isWorkspaceMember(workspaceId);
+      }
+
+      match /archives/{reportId} {
+        allow get: if isValidId(reportId) && isWorkspaceMember(workspaceId);
+        allow list: if isWorkspaceMember(workspaceId);
+        allow create: if isValidId(reportId)
+          && isWorkspaceMember(workspaceId)
+          && isValidArchiveReport(incoming(), reportId)
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(reportId)
+          && isWorkspaceMember(workspaceId)
+          && isValidArchiveReport(incoming(), reportId)
+          && incoming().id == existing().id
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'activityId', 'arkasCode', 'activityCode', 'activityName',
+            'accountCode', 'accountNumber', 'accountName', 'paymentDescription',
+            'fiscalYear', 'fundingSource', 'periodStage', 'placeAndDate',
+            'attachmentTitle', 'printFont', 'kwitansiConfig', 'items', 'totalGross', 'totalPph21',
+            'totalNet', 'terbilangText', 'savedAt', 'attachmentCount', 'updatedBy', 'updatedAt'
+          ]);
+        allow delete: if isValidId(reportId) && isWorkspaceMember(workspaceId);
+
+        match /attachments/{attachmentId} {
+          allow get: if isValidId(reportId)
+            && isValidId(attachmentId)
+            && isWorkspaceMember(workspaceId)
+            && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/archives/$(reportId));
+          allow list: if isWorkspaceMember(workspaceId)
+            && resource.data.reportId == reportId
+            && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/archives/$(reportId));
+          allow create: if isValidId(reportId)
+            && isValidId(attachmentId)
+            && isWorkspaceMember(workspaceId)
+            && isValidReportAttachment(incoming(), reportId, attachmentId)
+            && incoming().createdBy == request.auth.uid
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/archives/$(reportId));
+          allow update: if isValidId(reportId)
+            && isValidId(attachmentId)
+            && isWorkspaceMember(workspaceId)
+            && isValidReportAttachment(incoming(), reportId, attachmentId)
+            && incoming().id == existing().id
+            && incoming().reportId == existing().reportId
+            && incoming().createdBy == existing().createdBy
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/archives/$(reportId))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'fileName', 'caption', 'mimeType', 'sizeBytes',
+              'dataUrl', 'uploadedAt', 'updatedBy', 'updatedAt'
+            ]);
+          allow delete: if isValidId(reportId)
+            && isValidId(attachmentId)
+            && isWorkspaceMember(workspaceId)
+            && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/archives/$(reportId));
+        }
       }
     }
   }

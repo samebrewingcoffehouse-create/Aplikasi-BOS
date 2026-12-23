@@ -136,6 +136,7 @@ export default function Tab1ReportBuilder({
   const [isDraggingAttachment, setIsDraggingAttachment] = useState(false);
   const [isProcessingAttachment, setIsProcessingAttachment] = useState(false);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
   const [previewAttachment, setPreviewAttachment] =
     useState<ReportAttachment | null>(null);
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
@@ -431,6 +432,7 @@ export default function Tab1ReportBuilder({
   const handleProcessAttachmentFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setAttachmentError(null);
+    setAttachmentNotice(null);
 
     const remainingSlots = MAX_ATTACHMENTS_PER_REPORT - attachments.length;
     if (remainingSlots <= 0) {
@@ -447,6 +449,9 @@ export default function Tab1ReportBuilder({
     setIsProcessingAttachment(true);
     const added: ReportAttachment[] = [];
     const errors: string[] = [];
+    let compressedImageCount = 0;
+    let totalOriginalImageBytes = 0;
+    let totalCompressedImageBytes = 0;
 
     for (const file of incomingFiles) {
       const lowerName = file.name.toLowerCase();
@@ -482,6 +487,9 @@ export default function Tab1ReportBuilder({
           });
         } else {
           const result = await compressAttachmentImage(file);
+          compressedImageCount += 1;
+          totalOriginalImageBytes += result.originalSizeBytes;
+          totalCompressedImageBytes += result.sizeBytes;
           added.push({
             id: attachmentId,
             fileName: file.name.slice(0, 200),
@@ -503,6 +511,21 @@ export default function Tab1ReportBuilder({
 
     if (added.length > 0) {
       onChangeAttachments([...attachments, ...added]);
+    }
+    if (compressedImageCount > 0) {
+      const savedBytes = totalOriginalImageBytes - totalCompressedImageBytes;
+      if (savedBytes > 0 && totalOriginalImageBytes > 0) {
+        const savedPct = Math.round(
+          (savedBytes / totalOriginalImageBytes) * 100
+        );
+        setAttachmentNotice(
+          `${compressedImageCount} foto dikompresi otomatis (${formatFileSize(totalOriginalImageBytes)} → ${formatFileSize(totalCompressedImageBytes)}, hemat ${savedPct}%).`
+        );
+      } else {
+        setAttachmentNotice(
+          `${compressedImageCount} foto dioptimalkan otomatis (${formatFileSize(totalCompressedImageBytes)}).`
+        );
+      }
     }
     if (skippedForLimit > 0) {
       errors.push(
@@ -1382,11 +1405,18 @@ export default function Tab1ReportBuilder({
                     Klik atau tarik berkas lampiran ke sini
                   </div>
                   <div className="text-[11px] text-slate-500">
-                    JPG, PNG, WebP (dikompresi otomatis) · PDF maks. 350 KB
+                    JPG, PNG, WebP (dikompresi otomatis hemat ruang, target ~160 KB) · PDF maks. 350 KB
                   </div>
                 </div>
               )}
             </div>
+
+            {attachmentNotice && (
+              <div className="flex items-start gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-700">
+                <Check className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{attachmentNotice}</span>
+              </div>
+            )}
 
             {attachmentError && (
               <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
@@ -2193,6 +2223,7 @@ export default function Tab1ReportBuilder({
             <DocumentPreview
               profile={profile}
               draft={draft}
+              recipients={recipients}
               previewScale={previewScale}
               printScope={printScope}
               paperSize={paperSize}

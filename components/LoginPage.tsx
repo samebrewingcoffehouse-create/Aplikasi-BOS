@@ -184,7 +184,7 @@ export default function LoginPage({
         </div>
 
         <div className="mt-12 pt-6 border-t border-slate-800 text-xs text-slate-400">
-          Seluruh data tersimpan di Cloud Firebase Firestore dengan fitur verifikasi Nama &amp; NIP serta logout otomatis setelah {autoLogoutHours} jam tidak aktif.
+          Seluruh data tersimpan di Cloud Firebase Firestore dengan autentikasi terenkripsi serta logout otomatis setelah {autoLogoutHours} jam tidak aktif.
         </div>
       </aside>
 
